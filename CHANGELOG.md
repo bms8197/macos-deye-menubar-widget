@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 — 2026-12-09
+
+- New: today's energy per PV string (for example `PV1: 14.1kWh · PV2: 0.7kWh`), shown under the *Today* line of the solar section. The inverter has no per-string daily counter, so it is computed from `/device/history` (`DCPowerPV*`, about one point per minute) and scaled so the strings add up to the inverter's own daily total.
+- This is one extra API call at most every 30 minutes (config `pvHistoryMinutes`, `0` turns it off), not one per refresh; at most about 1,500 calls per month. A failing history endpoint is not retried on every refresh and never breaks the menu. Shown only when the inverter reports two or more strings.
+- New runtime file `~/.config/deye/pvsplit.json` (cached result for the current day).
+
 ## 1.4.3 — 2026-11-24
 
 - Fixed: a PV string was hidden at night when it reported 0 W and less than 20 V. A string is now listed unless its power, voltage and current are all zero, so unused strings (0 V) stay hidden while a connected one still shows (for example `PV1: 0W · 14.0V · 0.00A`).

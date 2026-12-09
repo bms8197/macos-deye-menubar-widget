@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).parent / "fixtures" / "device_dump.tsv"
-STATE = {"fail_device": False, "down": False, "fail_code": "429", "station_calls": 0}
+STATE = {"history_calls": 0, "fail_history": False, "fail_device": False, "down": False, "fail_code": "429", "station_calls": 0}
 
 
 def load_points():
@@ -47,6 +47,13 @@ class MockDeye(http.server.BaseHTTPRequestHandler):
             r = ({"success": False, "code": STATE["fail_code"], "msg": "Device request failed"} if STATE["fail_device"]
                  else {"success": True, "deviceDataList": [{"deviceSn": "SN0001",
                        "collectionTime": "1794830000", "dataList": load_points()}]})
+        elif path == "/v1.0/device/history":
+            STATE["history_calls"] += 1
+            # one hour, a point every 10 min: PV1 1000 W (1 kWh), PV2 500 W (0.5 kWh)
+            r = ({"success": False, "code": "2101006", "msg": "history failed"} if STATE["fail_history"]
+                 else {"success": True, "dataList": [{"time": str(1794830000 + 600 * i), "itemList": [
+                       {"key": "DCPowerPV1", "value": "1000", "unit": "W"},
+                       {"key": "DCPowerPV2", "value": "500", "unit": "W"}]} for i in range(7)]})
         elif path == "/v1.0/station/latest":
             STATE["station_calls"] += 1
             r = {"success": True, "generationPower": 600, "consumptionPower": 400,
@@ -228,6 +235,38 @@ def main():
         expect("unused strings stay hidden", "PV3" not in main_menu and "PV4" not in main_menu)
     finally:
         FIXTURE.write_text(original, encoding="utf-8")
+
+    print("energy per PV string")
+    split_file = cfg_dir / "pvsplit.json"
+    cfg = json.loads((cfg_dir / "config.json").read_text())
+
+    def fresh_run():
+        """Run with the cached summary too old to be reused, so the plugin really fetches."""
+        os.utime(cfg_dir / "last.json", (0, 0))
+        return run()
+
+    split_file.unlink(missing_ok=True)
+    STATE["history_calls"] = 0
+    _, out, _ = fresh_run()
+    expect("per-string energy is shown, scaled to the daily total (3.3 kWh)",
+           "PV1: 2.2kWh · PV2: 1.1kWh" in out.split("\n---\n")[1])
+    expect("one history call fetched", STATE["history_calls"] == 1)
+    fresh_run()
+    expect("history is cached between refreshes", STATE["history_calls"] == 1)
+    split_file.unlink()
+    STATE["fail_history"] = True
+    _, out, _ = fresh_run()
+    expect("failing history endpoint leaves the menu intact", "Today: 3.3kWh" in out and "PV1: 2.2kWh" not in out)
+    expect("failed history is not retried on every refresh", STATE["history_calls"] == 2 and
+           (fresh_run(), STATE["history_calls"] == 2)[1])
+    STATE["fail_history"] = False
+    split_file.unlink()
+    (cfg_dir / "config.json").write_text(json.dumps(dict(cfg, pvHistoryMinutes=0)))
+    STATE["history_calls"] = 0
+    fresh_run()
+    expect("pvHistoryMinutes 0 turns the history call off", STATE["history_calls"] == 0)
+    (cfg_dir / "config.json").write_text(json.dumps(cfg))
+    fresh_run()                                 # leaves a fresh history cache for the call counting below
 
     print("minimum fetch age")
     def api_count():

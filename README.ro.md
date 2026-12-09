@@ -17,14 +17,14 @@ Invertorul tău hibrid Deye în bara de meniu macOS, în stilul MenuMeters. Prod
 
 - **Bara de meniu:** producția PV, nivelul bateriei (SoC) cu săgeată de încărcare / descărcare, consumul casei și puterea din rețea. Implicit, simboluri SF Symbols monocrome, care rămân lizibile pe bare de meniu colorate și pe ecranele inactive; simbolurile colorate sau emoji sunt opționale.
 - **Alertă de cădere a rețelei:** o iconiță în bara de meniu când releul de rețea al invertorului se deschide.
-- **Detalii pe string PV și pe fază:** putere, tensiune, curent.
+- **Detalii pe string PV și pe fază:** putere, tensiune, curent, plus energia de azi pe fiecare string.
 - **Baterie:** tensiune, curent, temperatură, energie stocată, timp până la plin / până la rezervă, cicluri estimate, valori BMS.
 - **Contoare de energie:** producție și consum azi și totale, energie cumpărată / vândută în rețea, încărcată / descărcată din baterie, independența zilnică față de rețea (partea din consum care nu a fost cumpărată din rețea).
 - **Invertor:** ieșire pe fază, temperatură, releu de rețea, putere nominală, firmware.
 - **Date brute:** `--dump-device` afișează toate punctele de date raportate de invertor.
 - **Din meniu:** schimbi intervalul de actualizare (cu estimări ale cotei API) și limba.
 - **Traduceri:** engleza și româna sunt incluse; o limbă nouă înseamnă un singur fișier JSON.
-- **Economic cu cota:** un apel API la fiecare actualizare, token păstrat în cache, ultimele date cunoscute rămân afișate dacă API-ul nu răspunde.
+- **Economic cu cota:** un apel API la fiecare actualizare (plus un apel de istoric la 30 min pentru energia pe string), token păstrat în cache, ultimele date cunoscute rămân afișate dacă API-ul nu răspunde.
 - **Sigur:** datele de autentificare sunt în Keychain-ul macOS; se păstrează doar hash-ul parolei.
 - **Fără dependențe:** doar biblioteca standard Python, plus [SwiftBar](https://swiftbar.app), pe care îl instalează installer-ul.
 
@@ -94,6 +94,8 @@ Meniul arată valorile principale, cu linii de detaliu sub fiecare:
 - **Invertor ▸**: putere de ieșire (totală și pe fază), temperatură, starea releului de rețea, putere nominală și firmware.
 
 Liniile de detaliu apar doar pentru valorile pe care invertorul tău le raportează, deci un invertor monofazat arată o singură fază, iar stringurile PV nefolosite sunt ascunse.
+
+Deye Cloud nu are un contor zilnic pe string PV, așa că linia de energie *PV1: … · PV2: …* se calculează din istoricul invertorului (putere pe string, aproximativ un punct pe minut) și se scalează astfel încât stringurile să însumeze totalul zilnic al invertorului. Este o estimare a împărțirii, nu o valoare măsurată, și cere două sau mai multe stringuri.
 
 Meniul mai conține:
 
@@ -169,6 +171,7 @@ Setările fără secrete sunt în `~/.config/deye/config.json`:
 | `titleColor` | Gol = culoarea sistemului pentru bara de meniu (recomandat). Sau o culoare fixă, de ex. `#FFFFFF`; `#FFFFFF,#FFFFFF` setează separat modul luminos și cel întunecat |
 | `lowBatteryColor` | Culoarea titlului când bateria e slabă; galben implicit, ca să rămână vizibil pe bare de meniu roșii sau întunecate |
 | `monthlyQuota` | Apeluri API permise pe lună (implicit 100000), folosite la proiecția din meniul Interval actualizare |
+| `pvHistoryMinutes` | Cât de des (implicit 30) se recalculează energia de azi pe string din istoricul invertorului: un apel API în plus de fiecare dată. `0` o oprește |
 | `dataSource` | `device` (implicit, o cerere cu toate datele) sau `station` (rezumatul stației, plus detaliile invertorului cel mult la fiecare `detailsRefreshSeconds`) |
 | `batteryReservePercent` | SoC folosit pentru estimarea „până la X% în …"; pune nivelul la care se oprește / rezerva invertorului tău |
 | `batteryCapacityKWh` | Opțional. Capacitatea bateriei pentru estimări; implicit Ah nominali × `batteryNominalVoltage` (51,2 V) |
@@ -208,6 +211,7 @@ Ca să incluzi o traducere în pachet, adaugă fișierul și în `locales/` din 
 | `~/.config/deye/device.json` | Ultimele date ale invertorului (deschise de *Arată JSON brut*) |
 | `~/.config/deye/usage.json` | Contor local de apeluri API pentru luna curentă |
 | `~/.config/deye/state.json` | Ora și rezultatul ultimei încercări de aducere a datelor (folosit de programul de actualizare) |
+| `~/.config/deye/pvsplit.json` | Energia de azi pe string PV (în cache, reîmprospătată la fiecare `pvHistoryMinutes`) |
 | `~/.config/deye/backup/` | Versiunile anterioare ale pluginului, înlocuite de installer |
 | Keychain, serviciul `deye-menubar` | `appSecret` și hash-ul SHA-256 al parolei |
 

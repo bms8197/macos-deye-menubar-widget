@@ -35,7 +35,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.4.3"
+VERSION = "1.5.0"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -43,12 +43,14 @@ LAST_FILE = os.path.join(CFG_DIR, "last.json")
 DEVICE_FILE = os.path.join(CFG_DIR, "device.json")
 USAGE_FILE = os.path.join(CFG_DIR, "usage.json")
 STATE_FILE = os.path.join(CFG_DIR, "state.json")
+PVSPLIT_FILE = os.path.join(CFG_DIR, "pvsplit.json")
 INTERVALS = ["30s", "1m", "2m", "5m", "10m", "15m"]
 # Optional time-of-day schedule: a fast interval inside a daily window, a slow one outside.
 SCHEDULE_DEFAULTS = {"enabled": False, "from": 8, "to": 17, "inside": "1m", "outside": "5m"}
 SCHEDULE_INSIDE_OPTIONS = ["30s", "1m", "2m", "5m"]
 SCHEDULE_OUTSIDE_OPTIONS = ["1m", "2m", "5m", "10m", "15m"]
 DEFAULT_QUOTA = 100000
+PV_SPLIT_MINUTES = 30        # config "pvHistoryMinutes": how often the per-string history is fetched
 MIN_FETCH_SECONDS = 60       # config "minFetchSeconds": reuse cached data younger than this
 LOCALE_DIR = os.path.join(CFG_DIR, "locales")
 KC_SERVICE = "deye-menubar"
@@ -597,6 +599,60 @@ def build_title(cfg, s, soc_txt, arrow, is_low, stale, grid_down):
 
 # ---------------------------------------------------------------- details
 
+def pv_split_cached():
+    """Today's energy per PV string (kWh, scaled to the inverter's daily total), or {}."""
+    try:
+        c = read_json(PVSPLIT_FILE)
+        if c.get("day") == time.strftime("%Y-%m-%d"):
+            return {int(k): float(v) for k, v in (c.get("kwh") or {}).items()}
+    except Exception:
+        pass
+    return {}
+
+
+def update_pv_split(cfg, dev):
+    """Energy per PV string today = integral of DCPowerPVn from /device/history (about one
+    point per minute). One extra call every pvHistoryMinutes (0 turns it off), never per
+    refresh. Scaled so the strings add up to the inverter's own daily total."""
+    minutes = float(cfg.get("pvHistoryMinutes", PV_SPLIT_MINUTES))
+    if minutes <= 0:
+        return
+    pt = Points(dev)
+    strings = [i for i in range(1, 9) if f"DCPowerPV{i}" in pt.p]
+    if len(strings) < 2:
+        return                                   # a single string needs no split
+    day = time.strftime("%Y-%m-%d")
+    try:
+        c = read_json(PVSPLIT_FILE)
+    except Exception:
+        c = {}
+    if c.get("day") == day and 0 <= time.time() - c.get("fetched", 0) < minutes * 60:
+        return
+    # Record the attempt first, so a failing endpoint is not retried on every refresh.
+    write_private(PVSPLIT_FILE, {"day": day, "fetched": time.time(), "kwh": c.get("kwh") if c.get("day") == day else {}})
+    r = api_call(cfg, "/device/history", {"deviceSn": inverter_serial(cfg), "startAt": day, "endAt": day,
+                                          "granularity": 1,
+                                          "measurePoints": [f"DCPowerPV{i}" for i in strings]})
+    rows = []
+    for e in r.get("dataList") or []:
+        vals = {i.get("key"): num(i.get("value")) or 0.0 for i in e.get("itemList") or []}
+        rows.append((int(e["time"]), vals))
+    rows.sort(key=lambda x: x[0])
+    wh = {i: 0.0 for i in strings}
+    for (t0, a), (t1, b) in zip(rows, rows[1:]):
+        gap = t1 - t0
+        if 0 < gap <= 1800:                      # skip holes (logger offline), do not interpolate over them
+            for i in strings:
+                k = f"DCPowerPV{i}"
+                wh[i] += (a.get(k, 0.0) + b.get(k, 0.0)) / 2 * gap / 3600
+    kwh = {i: v / 1000 for i, v in wh.items()}
+    total, daily = sum(kwh.values()), pt.val("DailyActiveProduction", "PVDailyPowerGenerationActive")
+    if total > 0 and daily:
+        kwh = {i: v * daily / total for i, v in kwh.items()}
+    write_private(PVSPLIT_FILE, {"day": day, "fetched": time.time(), "kwh": {str(i): v for i, v in kwh.items()}})
+
+
+
 def details_pv(pt, t):
     for i in range(1, 9):
         pw, v, a = pt.get(f"DCPowerPV{i}"), pt.get(f"DCVoltagePV{i}"), pt.get(f"DCCurrentPV{i}")
@@ -610,6 +666,9 @@ def details_pv(pt, t):
     today = pt.val("DailyActiveProduction", "PVDailyPowerGenerationActive")
     if today is not None:
         detail(t("today_energy", energy=fmt_energy(today)))
+    split = pv_split_cached()
+    if len([v for v in split.values() if v > 0]) >= 1 and today:
+        detail(" · ".join(f"PV{i}: {fmt_energy(v)}" for i, v in sorted(split.items()) if v > 0))
 
 
 def phase_line(n, v, a, pw):
@@ -1225,6 +1284,10 @@ def run():
         summary, dev = collect(cfg)
         write_private(LAST_FILE, summary)
         write_state()
+        try:
+            update_pv_split(cfg, dev)
+        except Exception:
+            pass                                  # optional extra: never break the menu
         render(summary, cfg, t, dev=dev)
     except ConfigError:
         render_not_configured(t)

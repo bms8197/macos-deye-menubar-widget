@@ -17,14 +17,14 @@ Your Deye hybrid inverter in the macOS menu bar, in the style of MenuMeters. Sol
 
 - **Menu bar:** PV production, battery SoC with charge / discharge arrow, home consumption and grid power. Monochrome SF Symbols by default, which stay readable on tinted menu bars and inactive displays; colored symbols or emoji are optional.
 - **Grid outage alert:** an icon in the menu bar when the inverter's grid relay opens.
-- **Details per PV string and per phase:** power, voltage, current.
+- **Details per PV string and per phase:** power, voltage, current, plus today's energy per string.
 - **Battery:** voltage, current, temperature, stored energy, time to full / to reserve, estimated cycles, BMS values.
 - **Energy counters:** today and lifetime production, consumption, grid bought / sold, battery charged / discharged, daily grid independence (share of consumption not bought from the grid).
 - **Inverter:** output per phase, temperature, grid relay, rated power, firmware.
 - **Raw data:** `--dump-device` prints every data point the inverter reports.
 - **From the menu:** change the refresh interval (with API quota estimates) and the language.
 - **Translations:** English and Romanian included; adding a language is one JSON file.
-- **Quota-friendly:** one API call per refresh, token cached, last known data shown if the API is unavailable.
+- **Quota-friendly:** one API call per refresh (plus one history call every 30 min for the per-string energy), token cached, last known data shown if the API is unavailable.
 - **Secure:** credentials stored in the macOS Keychain; only the password hash is kept.
 - **No dependencies:** Python standard library only, plus [SwiftBar](https://swiftbar.app), which the installer sets up.
 
@@ -94,6 +94,8 @@ The menu shows the main values with detail lines under each:
 - **Inverter ▸**: output power (total and per phase), temperature, grid relay status, rated power and firmware.
 
 Detail lines only appear for values your inverter actually reports, so a single-phase inverter shows one phase and unused PV strings are hidden.
+
+The Deye Cloud has no daily counter per PV string, so the *PV1: … · PV2: …* energy line is computed from the inverter's history (power per string, about one point per minute) and scaled so the strings add up to the inverter's own daily total. It is an estimate of the split, not a measured value, and it needs two or more strings.
 
 The menu also contains:
 
@@ -169,6 +171,7 @@ Non-secret settings are in `~/.config/deye/config.json`:
 | `titleColor` | Empty = system menu bar color (recommended). Or a fixed color, e.g. `#FFFFFF`; `#FFFFFF,#FFFFFF` sets light and dark mode separately |
 | `lowBatteryColor` | Title color when the battery is low; yellow by default so it stays visible on red or dark menu bars |
 | `monthlyQuota` | API calls allowed per month (default 100000), used for the projection in the Refresh interval menu |
+| `pvHistoryMinutes` | How often (default 30) the per-string energy of today is recomputed from the inverter's history: one extra API call each time. `0` turns it off |
 | `dataSource` | `device` (default, one request with all data) or `station` (station summary, plus inverter details at most every `detailsRefreshSeconds`) |
 | `batteryReservePercent` | SoC used for the "down to X% in …" estimate; set it to your inverter's shutdown / reserve SoC |
 | `batteryCapacityKWh` | Optional. Battery capacity for the estimates; by default rated Ah × `batteryNominalVoltage` (51.2 V) |
@@ -208,6 +211,7 @@ To ship a translation with the package, also add the file to `locales/` in this 
 | `~/.config/deye/device.json` | Last inverter data (opened by *Show raw JSON*) |
 | `~/.config/deye/usage.json` | Local API call counter for the current month |
 | `~/.config/deye/state.json` | Time and result of the last fetch attempt (used by the refresh schedule) |
+| `~/.config/deye/pvsplit.json` | Today's energy per PV string (cached, refreshed every `pvHistoryMinutes`) |
 | `~/.config/deye/backup/` | Previous plugin versions replaced by the installer |
 | Keychain, service `deye-menubar` | `appSecret` and the SHA-256 hash of the password |
 
