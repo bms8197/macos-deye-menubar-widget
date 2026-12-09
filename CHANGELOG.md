@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2 — 2026-12-09
+
+- The per-string energy is now one row per string (`PV1: 14.5kWh`, `PV2: 0.7kWh`) with a small gray note below it saying how often it is refreshed, so the menu no longer gets wide.
+- Fixed: overlapping plugin runs (a scheduled refresh together with opening the menu or *Refresh now*) wrote their cache files through the same temporary file, so one run could read an empty or half-written file. The per-string energy line then disappeared for one render, and SwiftBar, which updates an open menu in place, showed leftover rows such as a duplicated *Data from Deye* line. Each run now writes through its own temporary file.
+
 ## 1.5.1 — 2026-12-09
 
 - The per-string energy is now recomputed every 5 minutes by default (was 30), and the line says so: `PV1: 14.1kWh · PV2: 0.7kWh (refreshed every 5 min)`. **Refresh now** also recomputes it right away. Change the interval with `pvHistoryMinutes` in `~/.config/deye/config.json` (`0` turns it off). At 5 minutes that is at most about 8,600 extra API calls per month.

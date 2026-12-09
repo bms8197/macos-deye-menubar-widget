@@ -30,12 +30,13 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -77,11 +78,18 @@ class ApiError(Exception):
 
 def write_private(path, data):
     """Atomically write JSON readable only by the current user."""
-    tmp = path + ".tmp"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"      # unique: runs can overlap
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def read_json(path):
@@ -669,8 +677,11 @@ def details_pv(pt, t, cfg):
     split = pv_split_cached()
     if len([v for v in split.values() if v > 0]) >= 1 and today:
         minutes = float(cfg.get("pvHistoryMinutes", PV_SPLIT_MINUTES))
-        detail(" · ".join(f"PV{i}: {fmt_energy(v)}" for i, v in sorted(split.items()) if v > 0)
-               + " " + t("pv_split_note", minutes=f"{minutes:g}"))
+        for i, v in sorted(split.items()):
+            if v > 0:
+                detail(f"PV{i}: {fmt_energy(v)}")
+        # small, and with no explicit color so macOS draws it in faded gray
+        print(f"    {clean(t('pv_split_note', minutes=f'{minutes:g}'))} | trim=false size=10")
 
 
 def phase_line(n, v, a, pw):

@@ -249,14 +249,16 @@ def main():
     STATE["history_calls"] = 0
     _, out, _ = fresh_run()
     expect("per-string energy is shown, scaled to the daily total (3.3 kWh)",
-           "PV1: 2.2kWh · PV2: 1.1kWh (refreshed every 5 min)" in out.split("\n---\n")[1])
+           "\n    PV1: 2.2kWh | trim=false size=12" in out
+           and "\n    PV2: 1.1kWh | trim=false size=12" in out
+           and "\n    (per-string energy refreshed every 5 min) | trim=false size=10\n" in out)
     expect("one history call fetched", STATE["history_calls"] == 1)
     fresh_run()
     expect("history is cached between refreshes", STATE["history_calls"] == 1)
     split_file.unlink()
     STATE["fail_history"] = True
     _, out, _ = fresh_run()
-    expect("failing history endpoint leaves the menu intact", "Today: 3.3kWh" in out and "PV1: 2.2kWh" not in out)
+    expect("failing history endpoint leaves the menu intact", "Today: 3.3kWh" in out and "PV1: 2.2kWh" not in out and "per-string energy refreshed" not in out)
     expect("failed history is not retried on every refresh", STATE["history_calls"] == 2 and
            (fresh_run(), STATE["history_calls"] == 2)[1])
     STATE["fail_history"] = False
