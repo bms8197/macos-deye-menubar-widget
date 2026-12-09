@@ -35,7 +35,7 @@ and UI default language are English.
 - Fallback: `POST /station/latest {"stationId"}`. Serial lookup: `POST /station/listWithDevice`.
 - Quota: 100,000 calls/month per developer account. Never add extra calls per refresh.
   The one exception: `POST /device/history` (`granularity: 1`, `measurePoints` required,
-  one point per minute) is called at most every `pvHistoryMinutes` (30) to integrate
+  one point per minute) is called at most every `pvHistoryMinutes` (5) to integrate
   `DCPowerPV*` into today's energy per string (`update_pv_split`, cache `pvsplit.json`),
   scaled to `DailyActiveProduction`. The inverter has no per-string daily counter.
 - Sign conventions: `BatteryPower` negative = charging. `TotalGridPower` and station

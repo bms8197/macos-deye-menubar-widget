@@ -29,6 +29,7 @@
   "refresh_now": "Refresh now",
   "ups_load": "UPS load: {power}",
   "today_energy": "Today: {energy}",
+  "pv_split_note": "(refreshed every {minutes} min)",
   "inverter": "Inverter",
   "inverter_output": "Output: {power}",
   "energy_today": "Energy today",

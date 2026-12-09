@@ -1,9 +1,13 @@
 # Changelog
 
+## 1.5.1 — 2026-12-09
+
+- The per-string energy is now recomputed every 5 minutes by default (was 30), and the line says so: `PV1: 14.1kWh · PV2: 0.7kWh (refreshed every 5 min)`. **Refresh now** also recomputes it right away. Change the interval with `pvHistoryMinutes` in `~/.config/deye/config.json` (`0` turns it off). At 5 minutes that is at most about 8,600 extra API calls per month.
+
 ## 1.5.0 — 2026-12-09
 
 - New: today's energy per PV string (for example `PV1: 14.1kWh · PV2: 0.7kWh`), shown under the *Today* line of the solar section. The inverter has no per-string daily counter, so it is computed from `/device/history` (`DCPowerPV*`, about one point per minute) and scaled so the strings add up to the inverter's own daily total.
-- This is one extra API call at most every 30 minutes (config `pvHistoryMinutes`, `0` turns it off), not one per refresh; at most about 1,500 calls per month. A failing history endpoint is not retried on every refresh and never breaks the menu. Shown only when the inverter reports two or more strings.
+- This is one extra API call at most every 30 minutes (config `pvHistoryMinutes`, `0` turns it off), not one per refresh; at most about 1,500 calls per month (see 1.5.1 for the new default). A failing history endpoint is not retried on every refresh and never breaks the menu. Shown only when the inverter reports two or more strings.
 - New runtime file `~/.config/deye/pvsplit.json` (cached result for the current day).
 
 ## 1.4.3 — 2026-11-24

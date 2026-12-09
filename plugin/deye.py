@@ -35,7 +35,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -50,7 +50,7 @@ SCHEDULE_DEFAULTS = {"enabled": False, "from": 8, "to": 17, "inside": "1m", "out
 SCHEDULE_INSIDE_OPTIONS = ["30s", "1m", "2m", "5m"]
 SCHEDULE_OUTSIDE_OPTIONS = ["1m", "2m", "5m", "10m", "15m"]
 DEFAULT_QUOTA = 100000
-PV_SPLIT_MINUTES = 30        # config "pvHistoryMinutes": how often the per-string history is fetched
+PV_SPLIT_MINUTES = 5         # config "pvHistoryMinutes": how often the per-string history is fetched
 MIN_FETCH_SECONDS = 60       # config "minFetchSeconds": reuse cached data younger than this
 LOCALE_DIR = os.path.join(CFG_DIR, "locales")
 KC_SERVICE = "deye-menubar"
@@ -653,7 +653,7 @@ def update_pv_split(cfg, dev):
 
 
 
-def details_pv(pt, t):
+def details_pv(pt, t, cfg):
     for i in range(1, 9):
         pw, v, a = pt.get(f"DCPowerPV{i}"), pt.get(f"DCVoltagePV{i}"), pt.get(f"DCCurrentPV{i}")
         # Skip unused strings (everything zero or missing), but keep a connected string
@@ -668,7 +668,9 @@ def details_pv(pt, t):
         detail(t("today_energy", energy=fmt_energy(today)))
     split = pv_split_cached()
     if len([v for v in split.values() if v > 0]) >= 1 and today:
-        detail(" · ".join(f"PV{i}: {fmt_energy(v)}" for i, v in sorted(split.items()) if v > 0))
+        minutes = float(cfg.get("pvHistoryMinutes", PV_SPLIT_MINUTES))
+        detail(" · ".join(f"PV{i}: {fmt_energy(v)}" for i, v in sorted(split.items()) if v > 0)
+               + " " + t("pv_split_note", minutes=f"{minutes:g}"))
 
 
 def phase_line(n, v, a, pw):
@@ -873,7 +875,7 @@ def render(s, cfg, t, dev=None, stale_error=None):
         print("---")
     pt = Points(dev)
     print(section(t("pv_production", power=fmt_power(s.get("pv"))), cfg, "sun.max.fill", "pv"))
-    details_pv(pt, t)
+    details_pv(pt, t, cfg)
     print(section(t("home_consumption", power=fmt_power(s.get("load"))), cfg, "house.fill", "home"))
     details_load(pt, t)
     print(section(t("battery", soc=soc_txt, state=batt_state), cfg, battery_symbol(soc), "battery",
@@ -1025,9 +1027,15 @@ def fetch_due(cfg):
 
 
 def refresh_now():
-    """'Refresh now' from the menu: the next run fetches even outside the schedule."""
+    """'Refresh now' from the menu: the next run fetches even outside the schedule, and the
+    per-string energy is recomputed too."""
     try:
         write_private(STATE_FILE, dict(read_state(), attempt=0))
+    except Exception:
+        pass
+    try:                                    # also recompute the per-string energy on the next fetch
+        c = read_json(PVSPLIT_FILE)
+        write_private(PVSPLIT_FILE, dict(c, fetched=0))
     except Exception:
         pass
     return 0

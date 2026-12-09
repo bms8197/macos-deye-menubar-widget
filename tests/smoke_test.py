@@ -249,7 +249,7 @@ def main():
     STATE["history_calls"] = 0
     _, out, _ = fresh_run()
     expect("per-string energy is shown, scaled to the daily total (3.3 kWh)",
-           "PV1: 2.2kWh · PV2: 1.1kWh" in out.split("\n---\n")[1])
+           "PV1: 2.2kWh · PV2: 1.1kWh (refreshed every 5 min)" in out.split("\n---\n")[1])
     expect("one history call fetched", STATE["history_calls"] == 1)
     fresh_run()
     expect("history is cached between refreshes", STATE["history_calls"] == 1)
@@ -266,6 +266,13 @@ def main():
     fresh_run()
     expect("pvHistoryMinutes 0 turns the history call off", STATE["history_calls"] == 0)
     (cfg_dir / "config.json").write_text(json.dumps(cfg))
+    fresh_run()
+    STATE["history_calls"] = 0
+    fresh_run()
+    expect("history cache still honored before Refresh now", STATE["history_calls"] == 0)
+    run("--refresh-now")
+    fresh_run()
+    expect("Refresh now also recomputes the per-string energy", STATE["history_calls"] == 1)
     fresh_run()                                 # leaves a fresh history cache for the call counting below
 
     print("minimum fetch age")
@@ -321,7 +328,8 @@ def main():
     set_attempt_age(100)
     run("--refresh-now")
     run()
-    expect("Refresh now fetches outside the schedule", api_count() == before + 2)
+    # one device call + one history call (Refresh now also recomputes the per-string energy)
+    expect("Refresh now fetches outside the schedule", api_count() == before + 3)
     _, out, _ = run()
     expect("schedule shown in the menu", f"Refresh: {outside_from:02d}:00–{outside_to:02d}:00 (1m), else 5m" in out
            and "Inside the window: 1 min" in out and "param1=--refresh-now" in out

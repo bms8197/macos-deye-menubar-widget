@@ -28,6 +28,7 @@
   "refresh_now": "Actualizează acum",
   "ups_load": "Consum UPS: {power}",
   "today_energy": "Azi: {energy}",
+  "pv_split_note": "(reîmprospătat la {minutes} min)",
   "inverter": "Invertor",
   "inverter_output": "Ieșire: {power}",
   "energy_today": "Energie azi",
