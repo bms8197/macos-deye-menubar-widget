@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.3 — 2026-12-09
+
+- No more history calls at night: when the PV strings together produce less than 5 W, the per-string energy is recomputed one last time (so the cache holds the full day) and then not again until production starts. The menu keeps showing the cached values. In the morning, as soon as the strings produce, the normal `pvHistoryMinutes` refresh resumes. After midnight, with nothing produced yet, no call is made either (and no per-string rows are shown until production starts). **Refresh now** still forces a recompute.
+
 ## 1.5.2 — 2026-12-09
 
 - The per-string energy is now one row per string (`PV1: 14.5kWh`, `PV2: 0.7kWh`) with a small gray note below it saying how often it is refreshed, so the menu no longer gets wide.

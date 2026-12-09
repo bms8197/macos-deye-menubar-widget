@@ -268,6 +268,41 @@ def main():
     fresh_run()
     expect("pvHistoryMinutes 0 turns the history call off", STATE["history_calls"] == 0)
     (cfg_dir / "config.json").write_text(json.dumps(cfg))
+
+    import time as _time
+    print("no history calls at night")
+    daytime = FIXTURE.read_text(encoding="utf-8")
+    night = "\n".join("\t".join([ln.split("\t")[0], "0"] + ln.split("\t")[2:]) if ln.startswith("DCPowerPV") else ln
+                      for ln in daytime.splitlines()) + "\n"
+
+    def _today():
+        return _time.strftime("%Y-%m-%d")
+
+    def read_split():
+        return json.loads(split_file.read_text())
+    fresh_run()                                 # daytime: cache for today, not final
+    expect("daytime cache is not final", read_split().get("final") is False)
+    try:
+        FIXTURE.write_text(night, encoding="utf-8")
+        STATE["history_calls"] = 0
+        data = read_split(); data["fetched"] = _time.time() - 120; split_file.write_text(json.dumps(data))
+        fresh_run()
+        expect("production stopped: one last recompute, marked final",
+               STATE["history_calls"] == 1 and read_split().get("final") is True)
+        fresh_run(); fresh_run()
+        expect("night: no more history calls, cached values still shown",
+               STATE["history_calls"] == 1 and "PV1: 2.2kWh" in run()[1])
+        data = read_split(); data["day"] = "2000-01-01"; split_file.write_text(json.dumps(data))
+        fresh_run()
+        expect("new day without production: no history call", STATE["history_calls"] == 1)
+    finally:
+        FIXTURE.write_text(daytime, encoding="utf-8")
+    data = {"day": _today(), "fetched": 0, "kwh": {"1": 2.2, "2": 1.1}, "final": True}
+    split_file.write_text(json.dumps(data))
+    fresh_run()
+    expect("production back in the morning: history is fetched again",
+           STATE["history_calls"] == 2 and read_split().get("final") is False)
+
     fresh_run()
     STATE["history_calls"] = 0
     fresh_run()

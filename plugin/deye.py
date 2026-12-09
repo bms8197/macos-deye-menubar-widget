@@ -36,7 +36,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -51,6 +51,7 @@ SCHEDULE_DEFAULTS = {"enabled": False, "from": 8, "to": 17, "inside": "1m", "out
 SCHEDULE_INSIDE_OPTIONS = ["30s", "1m", "2m", "5m"]
 SCHEDULE_OUTSIDE_OPTIONS = ["1m", "2m", "5m", "10m", "15m"]
 DEFAULT_QUOTA = 100000
+PV_ZERO_WATTS = 5            # below this the strings count as not producing (night): no history calls
 PV_SPLIT_MINUTES = 5         # config "pvHistoryMinutes": how often the per-string history is fetched
 MIN_FETCH_SECONDS = 60       # config "minFetchSeconds": reuse cached data younger than this
 LOCALE_DIR = os.path.join(CFG_DIR, "locales")
@@ -634,10 +635,18 @@ def update_pv_split(cfg, dev):
         c = read_json(PVSPLIT_FILE)
     except Exception:
         c = {}
-    if c.get("day") == day and 0 <= time.time() - c.get("fetched", 0) < minutes * 60:
+    same_day = c.get("day") == day
+    producing = sum(pt.val(f"DCPowerPV{i}") or 0 for i in strings) >= PV_ZERO_WATTS
+    wait = minutes * 60
+    if not producing:
+        if not same_day or c.get("final"):
+            return          # night (or nothing produced yet today): the cache is already the final value
+        wait = min(wait, 60)    # production just stopped: one last recompute, then no more calls
+    if same_day and 0 <= time.time() - c.get("fetched", 0) < wait:
         return
     # Record the attempt first, so a failing endpoint is not retried on every refresh.
-    write_private(PVSPLIT_FILE, {"day": day, "fetched": time.time(), "kwh": c.get("kwh") if c.get("day") == day else {}})
+    write_private(PVSPLIT_FILE, {"day": day, "fetched": time.time(), "kwh": c.get("kwh") if same_day else {},
+                                 "final": False})
     r = api_call(cfg, "/device/history", {"deviceSn": inverter_serial(cfg), "startAt": day, "endAt": day,
                                           "granularity": 1,
                                           "measurePoints": [f"DCPowerPV{i}" for i in strings]})
@@ -657,7 +666,8 @@ def update_pv_split(cfg, dev):
     total, daily = sum(kwh.values()), pt.val("DailyActiveProduction", "PVDailyPowerGenerationActive")
     if total > 0 and daily:
         kwh = {i: v * daily / total for i, v in kwh.items()}
-    write_private(PVSPLIT_FILE, {"day": day, "fetched": time.time(), "kwh": {str(i): v for i, v in kwh.items()}})
+    write_private(PVSPLIT_FILE, {"day": day, "fetched": time.time(), "kwh": {str(i): v for i, v in kwh.items()},
+                                 "final": not producing})
 
 
 
@@ -1046,7 +1056,7 @@ def refresh_now():
         pass
     try:                                    # also recompute the per-string energy on the next fetch
         c = read_json(PVSPLIT_FILE)
-        write_private(PVSPLIT_FILE, dict(c, fetched=0))
+        write_private(PVSPLIT_FILE, dict(c, fetched=0, final=False))
     except Exception:
         pass
     return 0

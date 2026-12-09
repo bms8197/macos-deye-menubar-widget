@@ -95,7 +95,7 @@ Meniul arată valorile principale, cu linii de detaliu sub fiecare:
 
 Liniile de detaliu apar doar pentru valorile pe care invertorul tău le raportează, deci un invertor monofazat arată o singură fază, iar stringurile PV nefolosite sunt ascunse.
 
-Deye Cloud nu are un contor zilnic pe string PV, așa că linia de energie *PV1: … · PV2: …* se calculează din istoricul invertorului (putere pe string, aproximativ un punct pe minut) și se scalează astfel încât stringurile să însumeze totalul zilnic al invertorului. Este o estimare a împărțirii, nu o valoare măsurată, și cere două sau mai multe stringuri. Se recalculează la fiecare 5 minute (un apel API în plus de fiecare dată); ca să schimbi asta, setează `pvHistoryMinutes` în `~/.config/deye/config.json`, de exemplu `"pvHistoryMinutes": 15` (`0` o oprește), apoi reîmprospătează meniul.
+Deye Cloud nu are un contor zilnic pe string PV, așa că linia de energie *PV1: … · PV2: …* se calculează din istoricul invertorului (putere pe string, aproximativ un punct pe minut) și se scalează astfel încât stringurile să însumeze totalul zilnic al invertorului. Este o estimare a împărțirii, nu o valoare măsurată, și cere două sau mai multe stringuri. Se recalculează la fiecare 5 minute cât timp stringurile produc (un apel API în plus de fiecare dată), încă o dată când se oprește producția, și deloc noaptea, când meniul arată ultimele valori; ca să schimbi asta, setează `pvHistoryMinutes` în `~/.config/deye/config.json`, de exemplu `"pvHistoryMinutes": 15` (`0` o oprește), apoi reîmprospătează meniul.
 
 Meniul mai conține:
 
@@ -171,7 +171,7 @@ Setările fără secrete sunt în `~/.config/deye/config.json`:
 | `titleColor` | Gol = culoarea sistemului pentru bara de meniu (recomandat). Sau o culoare fixă, de ex. `#FFFFFF`; `#FFFFFF,#FFFFFF` setează separat modul luminos și cel întunecat |
 | `lowBatteryColor` | Culoarea titlului când bateria e slabă; galben implicit, ca să rămână vizibil pe bare de meniu roșii sau întunecate |
 | `monthlyQuota` | Apeluri API permise pe lună (implicit 100000), folosite la proiecția din meniul Interval actualizare |
-| `pvHistoryMinutes` | Cât de des, în minute (implicit 5), se recalculează energia de azi pe string din istoricul invertorului: un apel API în plus de fiecare dată (cel mult cam 8.600 pe lună la 5; cam 1.400 la 30). `0` o oprește |
+| `pvHistoryMinutes` | Cât de des, în minute (implicit 5), se recalculează energia de azi pe string din istoricul invertorului: un apel API în plus de fiecare dată (cel mult cam 8.600 pe lună la 5 dacă ar rula non-stop; în practică doar ziua, deci mult mai puțin). `0` o oprește |
 | `dataSource` | `device` (implicit, o cerere cu toate datele) sau `station` (rezumatul stației, plus detaliile invertorului cel mult la fiecare `detailsRefreshSeconds`) |
 | `batteryReservePercent` | SoC folosit pentru estimarea „până la X% în …"; pune nivelul la care se oprește / rezerva invertorului tău |
 | `batteryCapacityKWh` | Opțional. Capacitatea bateriei pentru estimări; implicit Ah nominali × `batteryNominalVoltage` (51,2 V) |

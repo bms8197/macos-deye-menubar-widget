@@ -95,7 +95,7 @@ The menu shows the main values with detail lines under each:
 
 Detail lines only appear for values your inverter actually reports, so a single-phase inverter shows one phase and unused PV strings are hidden.
 
-The Deye Cloud has no daily counter per PV string, so the *PV1: … · PV2: …* energy line is computed from the inverter's history (power per string, about one point per minute) and scaled so the strings add up to the inverter's own daily total. It is an estimate of the split, not a measured value, and it needs two or more strings. It is recomputed every 5 minutes (one extra API call each time); to change that, set `pvHistoryMinutes` in `~/.config/deye/config.json`, for example `"pvHistoryMinutes": 15` (`0` turns it off), and refresh the menu.
+The Deye Cloud has no daily counter per PV string, so the *PV1: … · PV2: …* energy line is computed from the inverter's history (power per string, about one point per minute) and scaled so the strings add up to the inverter's own daily total. It is an estimate of the split, not a measured value, and it needs two or more strings. It is recomputed every 5 minutes while the strings produce (one extra API call each time), once more when production stops, and not at all during the night, when the menu shows the last values; to change that, set `pvHistoryMinutes` in `~/.config/deye/config.json`, for example `"pvHistoryMinutes": 15` (`0` turns it off), and refresh the menu.
 
 The menu also contains:
 
@@ -171,7 +171,7 @@ Non-secret settings are in `~/.config/deye/config.json`:
 | `titleColor` | Empty = system menu bar color (recommended). Or a fixed color, e.g. `#FFFFFF`; `#FFFFFF,#FFFFFF` sets light and dark mode separately |
 | `lowBatteryColor` | Title color when the battery is low; yellow by default so it stays visible on red or dark menu bars |
 | `monthlyQuota` | API calls allowed per month (default 100000), used for the projection in the Refresh interval menu |
-| `pvHistoryMinutes` | How often, in minutes (default 5), the per-string energy of today is recomputed from the inverter's history: one extra API call each time (at most about 8,600 a month at 5; about 1,400 at 30). `0` turns it off |
+| `pvHistoryMinutes` | How often, in minutes (default 5), the per-string energy of today is recomputed from the inverter's history: one extra API call each time (at most about 8,600 a month at 5 if it ran around the clock; in practice only during daylight, so far fewer). `0` turns it off |
 | `dataSource` | `device` (default, one request with all data) or `station` (station summary, plus inverter details at most every `detailsRefreshSeconds`) |
 | `batteryReservePercent` | SoC used for the "down to X% in …" estimate; set it to your inverter's shutdown / reserve SoC |
 | `batteryCapacityKWh` | Optional. Battery capacity for the estimates; by default rated Ah × `batteryNominalVoltage` (51.2 V) |
