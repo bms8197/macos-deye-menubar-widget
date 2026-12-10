@@ -92,6 +92,7 @@ Meniul arată valorile principale, cu linii de detaliu sub fiecare:
 - **Totaluri ▸**: aceleași contoare de la instalare.
 - **Baterie ▸**: SoC, tensiune, curent, putere, temperatură, valori BMS, capacitate, energie încărcată / descărcată (azi și total), cicluri estimate, firmware.
 - **Invertor ▸**: putere de ieșire (totală și pe fază), temperatură, starea releului de rețea, putere nominală și firmware.
+- **Producție pe zile ▸**: o intrare pe lună cu totalul ei (întâi PV1 / PV2 ale lunii, când sunt cunoscute), iar în ea un rând pe zi (treci cu mouse-ul peste o zi pentru total și defalcarea PV1 / PV2), până la prima zi pentru care există date în cloud. La mai mult de aproximativ 90 de zile cloud-ul nu mai păstrează detaliul pe string, deci acele zile arată doar totalul.
 
 Liniile de detaliu apar doar pentru valorile pe care invertorul tău le raportează, deci un invertor monofazat arată o singură fază, iar stringurile PV nefolosite sunt ascunse.
 
@@ -172,6 +173,8 @@ Setările fără secrete sunt în `~/.config/deye/config.json`:
 | `lowBatteryColor` | Culoarea titlului când bateria e slabă; galben implicit, ca să rămână vizibil pe bare de meniu roșii sau întunecate |
 | `monthlyQuota` | Apeluri API permise pe lună (implicit 100000), folosite la proiecția din meniul Interval actualizare |
 | `pvHistoryMinutes` | Cât de des, în minute (implicit 5), se recalculează energia de azi pe string din istoricul invertorului: un apel API în plus de fiecare dată (cel mult cam 8.600 pe lună la 5 dacă ar rula non-stop; în practică doar ziua, deci mult mai puțin). `0` o oprește |
+| `dailyHistory` | `true` (implicit) păstrează producția fiecărei zile în `daily.json` și arată submeniul *Producție pe zile*; `false` îl oprește. Prima completare cere cam 100 de apeluri API, repartizate pe mai multe actualizări (`historyCallsPerRun`, implicit 8); apoi cam 2 apeluri pe zi |
+| `historyMonths` | Câte luni înapoi merge istoricul zilnic (implicit 12; se oprește mai devreme la prima lună fără date) |
 | `dataSource` | `device` (implicit, o cerere cu toate datele) sau `station` (rezumatul stației, plus detaliile invertorului cel mult la fiecare `detailsRefreshSeconds`) |
 | `batteryReservePercent` | SoC folosit pentru estimarea „până la X% în …"; pune nivelul la care se oprește / rezerva invertorului tău |
 | `batteryCapacityKWh` | Opțional. Capacitatea bateriei pentru estimări; implicit Ah nominali × `batteryNominalVoltage` (51,2 V) |
@@ -211,6 +214,7 @@ Ca să incluzi o traducere în pachet, adaugă fișierul și în `locales/` din 
 | `~/.config/deye/device.json` | Ultimele date ale invertorului (deschise de *Arată JSON brut*) |
 | `~/.config/deye/usage.json` | Contor local de apeluri API pentru luna curentă |
 | `~/.config/deye/state.json` | Ora și rezultatul ultimei încercări de aducere a datelor (folosit de programul de actualizare) |
+| `~/.config/deye/daily.json` | Producția pe zi și pe string PV (zilele trecute nu se mai schimbă, deci se păstrează o singură dată) |
 | `~/.config/deye/pvsplit.json` | Energia de azi pe string PV (în cache, reîmprospătată la fiecare `pvHistoryMinutes`) |
 | `~/.config/deye/backup/` | Versiunile anterioare ale pluginului, înlocuite de installer |
 | Keychain, serviciul `deye-menubar` | `appSecret` și hash-ul SHA-256 al parolei |

@@ -34,11 +34,18 @@ and UI default language are English.
   of `{key, value, unit}`. One call per refresh provides the title and all details.
 - Fallback: `POST /station/latest {"stationId"}`. Serial lookup: `POST /station/listWithDevice`.
 - Quota: 100,000 calls/month per developer account. Never add extra calls per refresh.
-  The one exception: `POST /device/history` (`granularity: 1`, `measurePoints` required,
-  one point per minute) is called at most every `pvHistoryMinutes` (5) to integrate
-  `DCPowerPV*` into today's energy per string (`update_pv_split`, cache `pvsplit.json`),
-  scaled to `DailyActiveProduction`. Skipped when the strings produce < `PV_ZERO_WATTS` (5 W):
-  one final recompute (`final: true` in the cache), then nothing until production resumes. The inverter has no per-string daily counter.
+  The exceptions both use `POST /device/history`:
+  - Today's energy per PV string: `granularity: 1` (`measurePoints` required, one point per
+    minute), at most every `pvHistoryMinutes` (5), integrating `DCPowerPV*`
+    (`update_pv_split`, cache `pvsplit.json`) and scaled to `DailyActiveProduction`. The inverter
+    has no per-string daily counter. Skipped when the strings produce < `PV_ZERO_WATTS` (5 W):
+    one final recompute (`final: true` in the cache), then nothing until production resumes.
+  - *Production by day* submenu (`update_daily`, `daily.json`): `granularity: 2` (no
+    measurePoints) returns one entry per day with `Production`, one call per month;
+    `granularity: 1` returns one day per call (a range returns only its first day). Retention
+    (measured): per-minute points ~6 weeks, 5-minute points to ~90 days, nothing per string
+    beyond that; daily totals go back to the installation. Past days never change, so each is
+    fetched once; the backfill is capped per run (`historyCallsPerRun`, 10 s).
 - Sign conventions: `BatteryPower` negative = charging. `TotalGridPower` and station
   `wirePower` positive = **import** (confirmed via `DailyGridFeedIn = 0`).
   `GridRelayStatus` `Pull-in` = connected; anything else = grid outage.
@@ -76,7 +83,7 @@ and UI default language are English.
 ## Runtime files (never commit)
 
 `~/.config/deye/`: `config.json` (no secrets), `token.json`, `last.json`, `device.json`,
-`usage.json`, `state.json`, `pvsplit.json`, `locales/`, `backup/`. Secrets live in the Keychain, service `deye-menubar`,
+`usage.json`, `state.json`, `pvsplit.json`, `daily.json`, `locales/`, `backup/`. Secrets live in the Keychain, service `deye-menubar`,
 accounts `appSecret` and `passwordHash`.
 
 ## Rules

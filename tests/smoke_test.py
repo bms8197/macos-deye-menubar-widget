@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).parent / "fixtures" / "device_dump.tsv"
-STATE = {"history_calls": 0, "fail_history": False, "fail_device": False, "down": False, "fail_code": "429", "station_calls": 0}
+STATE = {"daily_calls": 0, "empty_months": set(), "no_detail_months": set(), "history_calls": 0, "fail_history": False, "fail_device": False, "down": False, "fail_code": "429", "station_calls": 0}
 
 
 def load_points():
@@ -34,7 +34,10 @@ class MockDeye(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        except ValueError:
+            body = {}
         path = self.path.split("?")[0]
         if path == "/v1.0/account/token":
             r = {"success": True, "accessToken": "tok", "expiresIn": "5183999"}
@@ -47,6 +50,14 @@ class MockDeye(http.server.BaseHTTPRequestHandler):
             r = ({"success": False, "code": STATE["fail_code"], "msg": "Device request failed"} if STATE["fail_device"]
                  else {"success": True, "deviceDataList": [{"deviceSn": "SN0001",
                        "collectionTime": "1794830000", "dataList": load_points()}]})
+        elif path == "/v1.0/device/history" and body.get("granularity") == 2:
+            STATE["daily_calls"] += 1
+            month = str(body.get("startAt"))[:7]
+            r = ({"success": True, "dataList": []} if month in STATE["empty_months"] else
+                 {"success": True, "dataList": [{"time": f"{month}-{d:02d}", "itemList": [
+                     {"key": "Production", "value": str(v), "unit": "kWh"}]} for d, v in ((1, 3.0), (2, 6.0), (3, 0.0))]})
+        elif path == "/v1.0/device/history" and str(body.get("startAt"))[:7] in STATE["no_detail_months"]:
+            r = {"success": True, "dataList": []}
         elif path == "/v1.0/device/history":
             STATE["history_calls"] += 1
             # one hour, a point every 10 min: PV1 1000 W (1 kWh), PV2 500 W (0.5 kWh)
@@ -107,7 +118,7 @@ def main():
     (cfg_dir / "config.json").write_text(json.dumps({
         "base": f"http://127.0.0.1:{port}/v1.0", "appId": "app", "email": "user@example.com",
         "appSecret": "secret", "password": "pw", "language": "en",
-        "minFetchSeconds": 0}))
+        "minFetchSeconds": 0, "dailyHistory": False}))
 
     print("--check")
     code, out, _ = run("--check")
@@ -251,14 +262,14 @@ def main():
     expect("per-string energy is shown, scaled to the daily total (3.3 kWh)",
            "\n    PV1: 2.2kWh | trim=false size=12" in out
            and "\n    PV2: 1.1kWh | trim=false size=12" in out
-           and "\n    (per-string energy updated every 5 min while producing) | trim=false size=10\n" in out)
+           and "\n    (PV1/PV2 - every 5 min while producing) | trim=false size=10\n" in out)
     expect("one history call fetched", STATE["history_calls"] == 1)
     fresh_run()
     expect("history is cached between refreshes", STATE["history_calls"] == 1)
     split_file.unlink()
     STATE["fail_history"] = True
     _, out, _ = fresh_run()
-    expect("failing history endpoint leaves the menu intact", "Today: 3.3kWh" in out and "PV1: 2.2kWh" not in out and "per-string energy updated" not in out)
+    expect("failing history endpoint leaves the menu intact", "Today: 3.3kWh" in out and "PV1: 2.2kWh" not in out and "PV1/PV2 - every 5 min" not in out)
     expect("failed history is not retried on every refresh", STATE["history_calls"] == 2 and
            (fresh_run(), STATE["history_calls"] == 2)[1])
     STATE["fail_history"] = False
@@ -315,7 +326,7 @@ def main():
         split_file.write_text(json.dumps(dict(read_split(), day="2000-01-01")))
         expect("new day without production: strings show 0.0kWh, not nothing",
                "\n    PV1: 0.0kWh | " in out and "\n    PV2: 0.0kWh | " in out
-               and "updated every 5 min while producing) | trim=false size=10" in out
+               and "(PV1/PV2 - every 5 min while producing) | trim=false size=10" in out
                and STATE["history_calls"] == 1)
     finally:
         FIXTURE.write_text(daytime, encoding="utf-8")
@@ -333,6 +344,54 @@ def main():
     fresh_run()
     expect("Refresh now also recomputes the per-string energy", STATE["history_calls"] == 1)
     fresh_run()                                 # leaves a fresh history cache for the call counting below
+
+    print("daily history")
+    import datetime as _dt
+    first = _dt.date.today().replace(day=1)
+    prev = (first - _dt.timedelta(days=1))
+    prev2 = (prev.replace(day=1) - _dt.timedelta(days=1))
+    pm, pm2 = prev.strftime("%Y-%m"), prev2.strftime("%Y-%m")
+    older = (prev2.replace(day=1) - _dt.timedelta(days=1)).strftime("%Y-%m")
+    daily_file = cfg_dir / "daily.json"
+    daily_file.unlink(missing_ok=True)
+    STATE["empty_months"], STATE["no_detail_months"], STATE["daily_calls"] = {older}, {pm2}, 0
+    (cfg_dir / "config.json").write_text(json.dumps(dict(cfg, dailyHistory=True, historyMonths=6,
+                                                         historyCallsPerRun=50, pvHistoryMinutes=0)))
+    _, out, _ = fresh_run()
+    store = json.loads(daily_file.read_text())
+    expect("past days stored with total and per-string split",
+           store["days"][pm + "-01"]["total"] == 3.0 and store["days"][pm + "-01"]["pv"]["1"] == 2.0
+           and store["days"][pm + "-01"]["pv"]["2"] == 1.0)
+    expect("a day with no production is stored with zeros", store["days"][pm + "-03"]["total"] == 0.0
+           and store["days"][pm + "-03"]["pv"]["1"] == 0.0)
+    expect("month without per-string detail keeps only the total", store["days"][pm2 + "-01"]["pv"] is None)
+    expect("going back stops at the first empty month", store.get("oldest") == older)
+    names = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+             "October", "November", "December"]
+    expect("months are listed with name, year and total",
+           f"\n--{names[prev.month - 1]} {pm[:4]}: 9.0kWh | " in out)
+    expect("the month starts with a Total header and its PV1 / PV2 line",
+           "\n----Total: 9.0kWh | sfimage=" in out and "\n----PV1 6.0kWh · PV2 3.0kWh | " in out)
+    expect("a day is one short row that opens Total / PV1 / PV2",
+           f"\n----01.{pm[5:]}: 3.0kWh | bash=" in out and "\n------Total: 3.0kWh | " in out
+           and "\n------PV1: 2.0kWh | " in out and "\n------PV2: 1.0kWh | " in out)
+    expect("months without detail show only the total", f"\n--{names[prev2.month - 1]} {pm2[:4]}: 9.0kWh | " in out
+           and "PV1/PV2 split: last 90 days only | size=10 color=#8E8E93" in out)
+    calls = STATE["daily_calls"]
+    fresh_run()
+    expect("nothing is fetched again once the history is complete", STATE["daily_calls"] == calls)
+    daily_file.unlink()
+    STATE["daily_calls"] = 0
+    (cfg_dir / "config.json").write_text(json.dumps(dict(cfg, dailyHistory=True, historyMonths=6,
+                                                         historyCallsPerRun=2, pvHistoryMinutes=0)))
+    fresh_run()
+    expect("the backfill is limited per run", STATE["daily_calls"] == 2)
+    (cfg_dir / "config.json").write_text(json.dumps(cfg))
+    daily_file.unlink(missing_ok=True)
+    STATE["daily_calls"] = 0
+    _, out, _ = fresh_run()
+    expect("dailyHistory off: no calls and no submenu", STATE["daily_calls"] == 0 and "Production by day" not in out)
+    (cfg_dir / "config.json").write_text(json.dumps(cfg))
 
     print("minimum fetch age")
     def api_count():

@@ -1,9 +1,16 @@
 # Changelog
 
+## 1.6.0 — 2026-12-10
+
+- New submenu **Production by day** (*Producție pe zile*): one entry per month (*December 2026: 107.9kWh*), each starting with a *Total* header and, when known, the PV1 / PV2 line, then one short row per day (`09.12: 18.7kWh`) that opens *Total*, *PV1* and *PV2* when you hover it. It goes back to the first day the cloud has data for (up to `historyMonths`, 12 by default).
+- The totals come from `/device/history` (granularity 2, one call per month). The split per PV string is computed for each day from the per-minute (later: 5-minute) power points, scaled to that day's total. The Deye Cloud keeps that detail for about 90 days, so older days show only the total (with a short note).
+- Past days never change, so each is fetched once and stored in `~/.config/deye/daily.json`. The first backfill is spread over several runs (`historyCallsPerRun`, default 8, and a 10 s limit per run), about 100 calls in total once; afterwards one totals call per day plus one split call per new day. `dailyHistory: false` turns it off.
+- Unused PV inputs (strings that never produced) are not listed.
+
 ## 1.5.4 — 2026-12-10
 
 - The per-string rows always add up to *Today*: the shares come from the cached split, which can be up to 5 minutes old, but the values are scaled to the live daily total at every refresh. Before, the rows could trail *Today* by a few hundred Wh while the sun was strong.
-- After midnight, with nothing produced yet today, the per-string energy rows now show `PV1: 0.0kWh` / `PV2: 0.0kWh` instead of disappearing until the first history call of the day. The small gray note under them is always shown with the rows and now reads *(per-string energy updated every 5 min while producing)*, so it stays true at night, and the menu keeps the same number of rows all day.
+- After midnight, with nothing produced yet today, the per-string energy rows now show `PV1: 0.0kWh` / `PV2: 0.0kWh` instead of disappearing until the first history call of the day. The small gray note under them is always shown with the rows and now reads *(PV1/PV2 - every 5 min while producing)*, so it stays true at night, and the menu keeps the same number of rows all day.
 
 ## 1.5.3 — 2026-12-09
 

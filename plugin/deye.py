@@ -23,6 +23,8 @@ Usage:
 Only the Python standard library is used.
 """
 import base64
+import calendar
+import datetime
 import glob
 import hashlib
 import json
@@ -36,7 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.5.4"
+VERSION = "1.6.0"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -45,12 +47,17 @@ DEVICE_FILE = os.path.join(CFG_DIR, "device.json")
 USAGE_FILE = os.path.join(CFG_DIR, "usage.json")
 STATE_FILE = os.path.join(CFG_DIR, "state.json")
 PVSPLIT_FILE = os.path.join(CFG_DIR, "pvsplit.json")
+DAILY_FILE = os.path.join(CFG_DIR, "daily.json")
 INTERVALS = ["30s", "1m", "2m", "5m", "10m", "15m"]
 # Optional time-of-day schedule: a fast interval inside a daily window, a slow one outside.
 SCHEDULE_DEFAULTS = {"enabled": False, "from": 8, "to": 17, "inside": "1m", "outside": "5m"}
 SCHEDULE_INSIDE_OPTIONS = ["30s", "1m", "2m", "5m"]
 SCHEDULE_OUTSIDE_OPTIONS = ["1m", "2m", "5m", "10m", "15m"]
 DEFAULT_QUOTA = 100000
+HISTORY_MONTHS = 12          # config "historyMonths": how far back the daily history goes
+HISTORY_DETAIL_DAYS = 95     # the cloud keeps per-string detail (1 to 5 min points) for about 90 days
+HISTORY_CALLS_PER_RUN = 8    # config "historyCallsPerRun": backfill is spread over several runs
+HISTORY_SECONDS_PER_RUN = 10
 PV_ZERO_WATTS = 5            # below this the strings count as not producing (night): no history calls
 PV_SPLIT_MINUTES = 5         # config "pvHistoryMinutes": how often the per-string history is fetched
 MIN_FETCH_SECONDS = 60       # config "minFetchSeconds": reuse cached data younger than this
@@ -619,6 +626,23 @@ def pv_split_cached():
     return {}
 
 
+def integrate_strings(history, strings):
+    """kWh per string from a /device/history response: trapezoid rule over the DCPowerPVn points."""
+    rows = []
+    for e in history.get("dataList") or []:
+        vals = {i.get("key"): num(i.get("value")) or 0.0 for i in e.get("itemList") or []}
+        rows.append((int(e["time"]), vals))
+    rows.sort(key=lambda x: x[0])
+    wh = {i: 0.0 for i in strings}
+    for (t0, a), (t1, b) in zip(rows, rows[1:]):
+        gap = t1 - t0
+        if 0 < gap <= 1800:                      # skip holes (logger offline), do not interpolate over them
+            for i in strings:
+                k = f"DCPowerPV{i}"
+                wh[i] += (a.get(k, 0.0) + b.get(k, 0.0)) / 2 * gap / 3600
+    return {i: v / 1000 for i, v in wh.items()}
+
+
 def update_pv_split(cfg, dev):
     """Energy per PV string today = integral of DCPowerPVn from /device/history (about one
     point per minute). One extra call every pvHistoryMinutes (0 turns it off), never per
@@ -650,25 +674,162 @@ def update_pv_split(cfg, dev):
     r = api_call(cfg, "/device/history", {"deviceSn": inverter_serial(cfg), "startAt": day, "endAt": day,
                                           "granularity": 1,
                                           "measurePoints": [f"DCPowerPV{i}" for i in strings]})
-    rows = []
-    for e in r.get("dataList") or []:
-        vals = {i.get("key"): num(i.get("value")) or 0.0 for i in e.get("itemList") or []}
-        rows.append((int(e["time"]), vals))
-    rows.sort(key=lambda x: x[0])
-    wh = {i: 0.0 for i in strings}
-    for (t0, a), (t1, b) in zip(rows, rows[1:]):
-        gap = t1 - t0
-        if 0 < gap <= 1800:                      # skip holes (logger offline), do not interpolate over them
-            for i in strings:
-                k = f"DCPowerPV{i}"
-                wh[i] += (a.get(k, 0.0) + b.get(k, 0.0)) / 2 * gap / 3600
-    kwh = {i: v / 1000 for i, v in wh.items()}
+    kwh = integrate_strings(r, strings)
     total, daily = sum(kwh.values()), pt.val("DailyActiveProduction", "PVDailyPowerGenerationActive")
     if total > 0 and daily:
         kwh = {i: v * daily / total for i, v in kwh.items()}
     write_private(PVSPLIT_FILE, {"day": day, "fetched": time.time(), "kwh": {str(i): v for i, v in kwh.items()},
                                  "final": not producing})
 
+
+
+def daily_totals(cfg, sn, year, month):
+    """Production per day of one month from /device/history (granularity 2): {YYYY-MM-DD: kWh}.
+    Only days the cloud has data for are returned."""
+    last = calendar.monthrange(year, month)[1]
+    r = api_call(cfg, "/device/history", {"deviceSn": sn, "startAt": f"{year}-{month:02d}-01",
+                                          "endAt": f"{year}-{month:02d}-{last:02d}", "granularity": 2})
+    out = {}
+    for e in r.get("dataList") or []:
+        v = {i.get("key"): i.get("value") for i in e.get("itemList") or []}
+        total, day = num(v.get("Production")), str(e.get("time") or "")[:10]
+        if total is not None and re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+            out[day] = total
+    return out
+
+
+def day_split(cfg, sn, day, strings, total):
+    """kWh per string for one past day, scaled to that day's total; None when the cloud no
+    longer has the per-string detail for it."""
+    r = api_call(cfg, "/device/history", {"deviceSn": sn, "startAt": day, "endAt": day, "granularity": 1,
+                                          "measurePoints": [f"DCPowerPV{i}" for i in strings]})
+    if len(r.get("dataList") or []) < 2:
+        return None
+    kwh = integrate_strings(r, strings)
+    s = sum(kwh.values())
+    if s > 0:
+        kwh = {i: v * total / s for i, v in kwh.items()}
+    return {str(i): v for i, v in kwh.items()}
+
+
+def update_daily(cfg, dev):
+    """Production per day (and per PV string) kept in daily.json. Past days never change, so each
+    is fetched once: month totals newest first, then the per-string split of each day while the
+    cloud still has it (about 90 days). The backfill is spread over runs (historyCallsPerRun,
+    a time limit per run); afterwards it is one totals call per day plus one split call per new day."""
+    if not cfg.get("dailyHistory", True):
+        return
+    pt = Points(dev)
+    strings = [i for i in range(1, 9) if f"DCPowerPV{i}" in pt.p]
+    sn = inverter_serial(cfg)
+    today = datetime.date.today()
+    today_s = today.isoformat()
+    try:
+        store = read_json(DAILY_FILE)
+    except Exception:
+        store = {}
+    days = store.setdefault("days", {})
+    done = set(store.get("months_done") or [])
+    budget = int(cfg.get("historyCallsPerRun", HISTORY_CALLS_PER_RUN))
+    deadline = time.time() + HISTORY_SECONDS_PER_RUN
+
+    def can_call():
+        return budget > 0 and time.time() < deadline
+
+    try:
+        y, m = today.year, today.month
+        for _ in range(int(cfg.get("historyMonths", HISTORY_MONTHS))):
+            key = f"{y}-{m:02d}"
+            if store.get("oldest") and key < store["oldest"]:
+                break
+            current = (y, m) == (today.year, today.month)
+            if (store.get("current_checked") != today_s) if current else key not in done:
+                if not can_call():
+                    break
+                budget -= 1
+                got = daily_totals(cfg, sn, y, m)
+                for day, total in got.items():
+                    if day < today_s:                # today is still growing
+                        days.setdefault(day, {})["total"] = total
+                if current:
+                    store["current_checked"] = today_s
+                else:
+                    done.add(key)
+                    if not got:
+                        store["oldest"] = key        # nothing before the installation
+            y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+        todo = sorted((d for d, v in days.items() if "total" in v and "pv" not in v), reverse=True)
+        for day in todo:
+            v = days[day]
+            age = (today - datetime.date.fromisoformat(day)).days
+            if len(strings) < 2 or age > HISTORY_DETAIL_DAYS:
+                v["pv"] = None                       # no split: single string, or detail already gone
+            elif v["total"] <= 0:
+                v["pv"] = {str(i): 0.0 for i in strings}
+            else:
+                if not can_call():
+                    break
+                budget -= 1
+                v["pv"] = day_split(cfg, sn, day, strings, v["total"])
+    finally:
+        store["months_done"] = sorted(done)
+        try:
+            write_private(DAILY_FILE, store)
+        except Exception:
+            pass
+
+
+def submenu_history(cfg, t):
+    if not cfg.get("dailyHistory", True):
+        return
+    try:
+        days = {d: v for d, v in (read_json(DAILY_FILE).get("days") or {}).items()
+                if isinstance(v, dict) and num(v.get("total")) is not None}
+    except Exception:
+        return
+    if not days:
+        return
+    months = {}
+    for d in sorted(days, reverse=True):
+        months.setdefault(d[:7], []).append(d)
+
+    used = {k for v in days.values() if isinstance(v.get("pv"), dict) for k, x in v["pv"].items() if x > 0}
+
+    def parts(split):                              # strings that never produced (unused inputs) stay hidden
+        return [f"PV{k} {fmt_energy(v)}" for k, v in sorted(split.items()) if k in used]
+
+    # Three levels at most (month > day > Total/PV1/PV2): deeper menus run out of screen width and
+    # macOS then draws the child menus over their parents.
+    print(clean(t("history_title")))
+    some_split = any(isinstance(v.get("pv"), dict) for v in days.values())
+    missing = False
+    for month, dl in months.items():
+        splits = [days[d].get("pv") for d in dl]
+        print(f"--{clean(t('month_' + str(int(month[5:]))) + ' ' + month[:4] + ': ' + fmt_energy(sum(days[d]['total'] for d in dl)))}"
+              f" | {NOOP}{text_param('detail', ' ')}")
+        # header of the month: its total, then the split per string, then a separator
+        print("----" + section(f"{t('history_total')}: {fmt_energy(sum(days[d]['total'] for d in dl))}",
+                               cfg, "sun.max.fill", "pv"))
+        if all(isinstance(s, dict) for s in splits):
+            keys = sorted({k for s in splits for k in s})
+            sums = {k: sum(s.get(k, 0.0) for s in splits) for k in keys}
+            print(row(" · ".join(parts(sums)), "----"))
+        print("-------")
+        for d in dl:
+            split = days[d].get("pv")
+            if some_split and not isinstance(split, dict):
+                missing = True
+            day = f"{d[8:]}.{d[5:7]}: {fmt_energy(days[d]['total'])}"
+            if not isinstance(split, dict):
+                print(row(day, "----"))
+                continue
+            print(f"----{clean(day)} | {NOOP}{text_param('detail', ' ')}")      # opens Total / PV1 / PV2
+            print(row(f"{t('history_total')}: {fmt_energy(days[d]['total'])}", "------"))
+            for k, v in sorted(split.items()):
+                if k in used:
+                    print(row(f"PV{k}: {fmt_energy(v)}", "------"))
+    if missing:
+        print(f"--{clean(t('history_no_split'))} | size=10 color={NOTE_COLOR}")
 
 
 def details_pv(pt, t, cfg):
@@ -932,6 +1093,7 @@ def render(s, cfg, t, dev=None, stale_error=None):
         submenu_energy(pt, t, t("energy_total"), ENERGY_TOTAL)
         submenu_battery(pt, cfg, t)
         submenu_inverter(pt, t)
+        submenu_history(cfg, t)
     menu_footer(cfg, t)
 
 
@@ -1107,6 +1269,7 @@ def sched_title(s, t):
 
 # Parent items with a submenu get a no-op action: SwiftBar otherwise sometimes draws
 # them disabled (gray) after a setting was changed, and the submenu can't be opened.
+NOTE_COLOR = "#8E8E93"        # mid gray that reads on light and dark menus (faded system gray is too faint)
 NOOP = "bash=/usr/bin/true terminal=false refresh=false"
 
 
@@ -1325,10 +1488,11 @@ def run():
         summary, dev = collect(cfg)
         write_private(LAST_FILE, summary)
         write_state()
-        try:
-            update_pv_split(cfg, dev)
-        except Exception:
-            pass                                  # optional extra: never break the menu
+        for extra in (update_pv_split, update_daily):
+            try:
+                extra(cfg, dev)
+            except Exception:
+                pass                              # optional extras: never break the menu
         render(summary, cfg, t, dev=dev)
     except ConfigError:
         render_not_configured(t)

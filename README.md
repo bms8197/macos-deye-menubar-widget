@@ -92,6 +92,7 @@ The menu shows the main values with detail lines under each:
 - **Lifetime totals ▸**: the same counters since installation.
 - **Battery ▸**: SoC, voltage, current, power, temperature, BMS values, capacity, energy charged / discharged (today and lifetime), estimated cycles, firmware.
 - **Inverter ▸**: output power (total and per phase), temperature, grid relay status, rated power and firmware.
+- **Production by day ▸**: one entry per month with its total (the month's PV1 / PV2 first, when known), and inside it one row per day (hover a day for its total and the PV1 / PV2 split), back to the first day the cloud has data for. Older than about 90 days the cloud no longer keeps the per-string detail, so those days show only the total.
 
 Detail lines only appear for values your inverter actually reports, so a single-phase inverter shows one phase and unused PV strings are hidden.
 
@@ -172,6 +173,8 @@ Non-secret settings are in `~/.config/deye/config.json`:
 | `lowBatteryColor` | Title color when the battery is low; yellow by default so it stays visible on red or dark menu bars |
 | `monthlyQuota` | API calls allowed per month (default 100000), used for the projection in the Refresh interval menu |
 | `pvHistoryMinutes` | How often, in minutes (default 5), the per-string energy of today is recomputed from the inverter's history: one extra API call each time (at most about 8,600 a month at 5 if it ran around the clock; in practice only during daylight, so far fewer). `0` turns it off |
+| `dailyHistory` | `true` (default) keeps the production of each day in `daily.json` and shows the *Production by day* submenu; `false` turns it off. The first backfill takes about 100 API calls, spread over several refreshes (`historyCallsPerRun`, default 8); afterwards about 2 calls a day |
+| `historyMonths` | How many months back the daily history goes (default 12; it stops earlier at the first month without data) |
 | `dataSource` | `device` (default, one request with all data) or `station` (station summary, plus inverter details at most every `detailsRefreshSeconds`) |
 | `batteryReservePercent` | SoC used for the "down to X% in …" estimate; set it to your inverter's shutdown / reserve SoC |
 | `batteryCapacityKWh` | Optional. Battery capacity for the estimates; by default rated Ah × `batteryNominalVoltage` (51.2 V) |
@@ -211,6 +214,7 @@ To ship a translation with the package, also add the file to `locales/` in this 
 | `~/.config/deye/device.json` | Last inverter data (opened by *Show raw JSON*) |
 | `~/.config/deye/usage.json` | Local API call counter for the current month |
 | `~/.config/deye/state.json` | Time and result of the last fetch attempt (used by the refresh schedule) |
+| `~/.config/deye/daily.json` | Production per day and per PV string (past days never change, so they are stored once) |
 | `~/.config/deye/pvsplit.json` | Today's energy per PV string (cached, refreshed every `pvHistoryMinutes`) |
 | `~/.config/deye/backup/` | Previous plugin versions replaced by the installer |
 | Keychain, service `deye-menubar` | `appSecret` and the SHA-256 hash of the password |
