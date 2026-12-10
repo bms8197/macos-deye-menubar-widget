@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.4 — 2026-12-10
+
+- The per-string rows always add up to *Today*: the shares come from the cached split, which can be up to 5 minutes old, but the values are scaled to the live daily total at every refresh. Before, the rows could trail *Today* by a few hundred Wh while the sun was strong.
+- After midnight, with nothing produced yet today, the per-string energy rows now show `PV1: 0.0kWh` / `PV2: 0.0kWh` instead of disappearing until the first history call of the day. The small gray note under them is always shown with the rows and now reads *(per-string energy updated every 5 min while producing)*, so it stays true at night, and the menu keeps the same number of rows all day.
+
 ## 1.5.3 — 2026-12-09
 
 - No more history calls at night: when the PV strings together produce less than 5 W, the per-string energy is recomputed one last time (so the cache holds the full day) and then not again until production starts. The menu keeps showing the cached values. In the morning, as soon as the strings produce, the normal `pvHistoryMinutes` refresh resumes. After midnight, with nothing produced yet, no call is made either (and no per-string rows are shown until production starts). **Refresh now** still forces a recompute.

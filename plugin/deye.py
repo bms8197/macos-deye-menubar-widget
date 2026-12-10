@@ -36,7 +36,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -672,12 +672,14 @@ def update_pv_split(cfg, dev):
 
 
 def details_pv(pt, t, cfg):
+    shown = []
     for i in range(1, 9):
         pw, v, a = pt.get(f"DCPowerPV{i}"), pt.get(f"DCVoltagePV{i}"), pt.get(f"DCCurrentPV{i}")
         # Skip unused strings (everything zero or missing), but keep a connected string
         # at night, when it still reports a few volts and 0 W.
         if not any(x and x[0] > 0 for x in (pw, v, a)):
             continue
+        shown.append(i)
         detail(f"PV{i}: " + join(fmt_power(pw[0]) if pw else None,
                                  f"{v[0]:.1f}V" if v else None,
                                  f"{a[0]:.2f}A" if a else None))
@@ -685,11 +687,21 @@ def details_pv(pt, t, cfg):
     if today is not None:
         detail(t("today_energy", energy=fmt_energy(today)))
     split = pv_split_cached()
-    if len([v for v in split.values() if v > 0]) >= 1 and today:
+    positive = [(i, v) for i, v in sorted(split.items()) if v > 0]
+    if len(shown) >= 2 and today is not None and today <= 0:
+        # new day, nothing produced yet (the cache may hold a few Wh or zeros): show zeros, not nothing
+        rows = [(i, 0.0) for i in shown]
+    elif positive and today:
+        # the cached split can be a few minutes old while "Today" is live: keep the shares from
+        # the cache but scale them to the current total, so the rows always add up to it
+        total = sum(v for _, v in positive)
+        rows = [(i, v * today / total) for i, v in positive]
+    else:
+        rows = []
+    if rows:
+        for i, v in rows:
+            detail(f"PV{i}: {fmt_energy(v)}")
         minutes = float(cfg.get("pvHistoryMinutes", PV_SPLIT_MINUTES))
-        for i, v in sorted(split.items()):
-            if v > 0:
-                detail(f"PV{i}: {fmt_energy(v)}")
         # small, and with no explicit color so macOS draws it in faded gray
         print(f"    {clean(t('pv_split_note', minutes=f'{minutes:g}'))} | trim=false size=10")
 

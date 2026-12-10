@@ -251,14 +251,14 @@ def main():
     expect("per-string energy is shown, scaled to the daily total (3.3 kWh)",
            "\n    PV1: 2.2kWh | trim=false size=12" in out
            and "\n    PV2: 1.1kWh | trim=false size=12" in out
-           and "\n    (per-string energy refreshed every 5 min) | trim=false size=10\n" in out)
+           and "\n    (per-string energy updated every 5 min while producing) | trim=false size=10\n" in out)
     expect("one history call fetched", STATE["history_calls"] == 1)
     fresh_run()
     expect("history is cached between refreshes", STATE["history_calls"] == 1)
     split_file.unlink()
     STATE["fail_history"] = True
     _, out, _ = fresh_run()
-    expect("failing history endpoint leaves the menu intact", "Today: 3.3kWh" in out and "PV1: 2.2kWh" not in out and "per-string energy refreshed" not in out)
+    expect("failing history endpoint leaves the menu intact", "Today: 3.3kWh" in out and "PV1: 2.2kWh" not in out and "per-string energy updated" not in out)
     expect("failed history is not retried on every refresh", STATE["history_calls"] == 2 and
            (fresh_run(), STATE["history_calls"] == 2)[1])
     STATE["fail_history"] = False
@@ -282,6 +282,13 @@ def main():
         return json.loads(split_file.read_text())
     fresh_run()                                 # daytime: cache for today, not final
     expect("daytime cache is not final", read_split().get("final") is False)
+    # the cache is older than the daily counter: shares are kept, values follow today's total
+    split_file.write_text(json.dumps({"day": _today(), "fetched": _time.time(), "final": False,
+                                      "kwh": {"1": 1.0, "2": 0.5}}))
+    _, out, _ = run()
+    expect("stale cache is scaled to the live daily total (3.3 kWh)",
+           "\n    PV1: 2.2kWh | " in out and "\n    PV2: 1.1kWh | " in out)
+    fresh_run()
     try:
         FIXTURE.write_text(night, encoding="utf-8")
         STATE["history_calls"] = 0
@@ -295,6 +302,21 @@ def main():
         data = read_split(); data["day"] = "2000-01-01"; split_file.write_text(json.dumps(data))
         fresh_run()
         expect("new day without production: no history call", STATE["history_calls"] == 1)
+        FIXTURE.write_text("\n".join("\t".join([ln.split("\t")[0], "0.00"] + ln.split("\t")[2:])
+                                     if ln.startswith(("DailyActiveProduction", "PVDailyPowerGenerationActive")) else ln
+                                     for ln in night.splitlines()) + "\n", encoding="utf-8")
+        _, out, _ = run()
+        # dawn: a few Wh integrated into the cache while the inverter still reports 0.0 kWh today
+        split_file.write_text(json.dumps({"day": _today(), "fetched": _time.time(), "final": False,
+                                          "kwh": {"1": 0.0, "2": 0.00033}}))
+        _, out2, _ = run()
+        expect("dawn (tiny cached value, 0.0 kWh today): rows still shown",
+               "\n    PV1: 0.0kWh | " in out2 and "\n    PV2: 0.0kWh | " in out2)
+        split_file.write_text(json.dumps(dict(read_split(), day="2000-01-01")))
+        expect("new day without production: strings show 0.0kWh, not nothing",
+               "\n    PV1: 0.0kWh | " in out and "\n    PV2: 0.0kWh | " in out
+               and "updated every 5 min while producing) | trim=false size=10" in out
+               and STATE["history_calls"] == 1)
     finally:
         FIXTURE.write_text(daytime, encoding="utf-8")
     data = {"day": _today(), "fetched": 0, "kwh": {"1": 2.2, "2": 1.1}, "final": True}
