@@ -92,7 +92,7 @@ Meniul arată valorile principale, cu linii de detaliu sub fiecare:
 - **Totaluri ▸**: aceleași contoare de la instalare.
 - **Baterie ▸**: SoC, tensiune, curent, putere, temperatură, valori BMS, capacitate, energie încărcată / descărcată (azi și total), cicluri estimate, firmware.
 - **Invertor ▸**: putere de ieșire (totală și pe fază), temperatură, starea releului de rețea, putere nominală și firmware.
-- **Producție pe zile ▸**: o intrare pe lună cu totalul ei (întâi PV1 / PV2 ale lunii, când sunt cunoscute), iar în ea un rând pe zi (treci cu mouse-ul peste o zi pentru total și defalcarea PV1 / PV2), până la prima zi pentru care există date în cloud. La mai mult de aproximativ 90 de zile cloud-ul nu mai păstrează detaliul pe string, deci acele zile arată doar totalul.
+- **Producție pe zile ▸**: o intrare pe lună cu totalul ei (întâi PV1 / PV2 ale lunii, când sunt cunoscute), iar în ea un rând pe zi, începând cu azi (marcat *Azi*) (treci cu mouse-ul peste o zi pentru total și defalcarea PV1 / PV2), până la prima zi pentru care există date în cloud. La mai mult de aproximativ 90 de zile cloud-ul nu mai păstrează detaliul pe string, deci acele zile arată doar totalul.
 
 Liniile de detaliu apar doar pentru valorile pe care invertorul tău le raportează, deci un invertor monofazat arată o singură fază, iar stringurile PV nefolosite sunt ascunse.
 

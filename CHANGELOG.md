@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1 — 2026-12-10
+
+- *Production by day*: the current day is now listed first in its month, marked *Today* (*Azi*), for example `10.12: 4.9kWh (Today)`. It comes from the live data already fetched (the inverter's daily total and the cached PV1 / PV2 shares), so it costs no API call, and it is included in the month's total. It is not stored: the next morning the finished day comes from the cloud as before.
+
 ## 1.6.0 — 2026-12-10
 
 - New submenu **Production by day** (*Producție pe zile*): one entry per month (*December 2026: 107.9kWh*), each starting with a *Total* header and, when known, the PV1 / PV2 line, then one short row per day (`09.12: 18.7kWh`) that opens *Total*, *PV1* and *PV2* when you hover it. It goes back to the first day the cloud has data for (up to `historyMonths`, 12 by default).

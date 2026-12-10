@@ -38,7 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -779,14 +779,36 @@ def update_daily(cfg, dev):
             pass
 
 
-def submenu_history(cfg, t):
+def today_entry(pt):
+    """Today as a day entry, from the live data already fetched: no API call, never stored (a stored
+    day would freeze at its partial value). Split: the cached shares scaled to today's total."""
+    total = pt.val("DailyActiveProduction", "PVDailyPowerGenerationActive")
+    if total is None:
+        return None
+    strings = [i for i in range(1, 9) if f"DCPowerPV{i}" in pt.p]
+    split = None
+    if len(strings) >= 2:
+        cached = {i: v for i, v in pv_split_cached().items() if v > 0}
+        if total <= 0:
+            split = {str(i): 0.0 for i in strings}
+        elif cached:
+            share = sum(cached.values())
+            split = {str(i): v * total / share for i, v in cached.items()}
+    return {"total": total, "pv": split}
+
+
+def submenu_history(pt, cfg, t):
     if not cfg.get("dailyHistory", True):
         return
     try:
         days = {d: v for d, v in (read_json(DAILY_FILE).get("days") or {}).items()
                 if isinstance(v, dict) and num(v.get("total")) is not None}
     except Exception:
-        return
+        days = {}
+    today_s = datetime.date.today().isoformat()
+    live = today_entry(pt)
+    if live:
+        days[today_s] = live
     if not days:
         return
     months = {}
@@ -817,9 +839,9 @@ def submenu_history(cfg, t):
         print("-------")
         for d in dl:
             split = days[d].get("pv")
-            if some_split and not isinstance(split, dict):
+            if some_split and not isinstance(split, dict) and d != today_s:
                 missing = True
-            day = f"{d[8:]}.{d[5:7]}: {fmt_energy(days[d]['total'])}"
+            day = f"{d[8:]}.{d[5:7]}: {fmt_energy(days[d]['total'])}" + (f" ({t('history_today')})" if d == today_s else "")
             if not isinstance(split, dict):
                 print(row(day, "----"))
                 continue
@@ -1093,7 +1115,7 @@ def render(s, cfg, t, dev=None, stale_error=None):
         submenu_energy(pt, t, t("energy_total"), ENERGY_TOTAL)
         submenu_battery(pt, cfg, t)
         submenu_inverter(pt, t)
-        submenu_history(cfg, t)
+        submenu_history(pt, cfg, t)
     menu_footer(cfg, t)
 
 

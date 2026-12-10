@@ -377,6 +377,11 @@ def main():
            and "\n------PV1: 2.0kWh | " in out and "\n------PV2: 1.0kWh | " in out)
     expect("months without detail show only the total", f"\n--{names[prev2.month - 1]} {pm2[:4]}: 9.0kWh | " in out
            and "PV1/PV2 split: last 90 days only | size=10 color=#8E8E93" in out)
+    today_s = _dt.date.today().isoformat()
+    expect("today is listed from the live data, marked Today",
+           f"\n----{today_s[8:]}.{today_s[5:7]}: 3.3kWh (Today) | " in out
+           and f"\n--{names[_dt.date.today().month - 1]} {today_s[:4]}: " in out)
+    expect("today is not stored (it would freeze at a partial value)", today_s not in store["days"])
     calls = STATE["daily_calls"]
     fresh_run()
     expect("nothing is fetched again once the history is complete", STATE["daily_calls"] == calls)

@@ -41,6 +41,7 @@
   "month_10": "October",
   "month_11": "November",
   "month_12": "December",
+  "history_today": "Today",
   "history_total": "Total",
   "history_title": "Production by day",
   "history_no_split": "PV1/PV2 split: last 90 days only",

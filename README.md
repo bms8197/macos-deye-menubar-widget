@@ -92,7 +92,7 @@ The menu shows the main values with detail lines under each:
 - **Lifetime totals ▸**: the same counters since installation.
 - **Battery ▸**: SoC, voltage, current, power, temperature, BMS values, capacity, energy charged / discharged (today and lifetime), estimated cycles, firmware.
 - **Inverter ▸**: output power (total and per phase), temperature, grid relay status, rated power and firmware.
-- **Production by day ▸**: one entry per month with its total (the month's PV1 / PV2 first, when known), and inside it one row per day (hover a day for its total and the PV1 / PV2 split), back to the first day the cloud has data for. Older than about 90 days the cloud no longer keeps the per-string detail, so those days show only the total.
+- **Production by day ▸**: one entry per month with its total (the month's PV1 / PV2 first, when known), and inside it one row per day, today first (marked *Today*) (hover a day for its total and the PV1 / PV2 split), back to the first day the cloud has data for. Older than about 90 days the cloud no longer keeps the per-string detail, so those days show only the total.
 
 Detail lines only appear for values your inverter actually reports, so a single-phase inverter shows one phase and unused PV strings are hidden.
 
