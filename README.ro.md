@@ -129,6 +129,8 @@ Verifică și linia *Date de la Deye* din meniu, care arată când a măsurat De
 
 Ca să actualizezi des cât ești prin preajmă și rar noaptea, activează **Interval actualizare ▸ Program pe ore ▸ Folosește program orar**. Valorile implicite sunt **1 min între 08:00 și 17:00** și **5 min în rest**; orele intervalului și ambele intervale se schimbă din același submeniu. Funcționează și un interval care trece de miezul nopții (de exemplu 22:00 – 06:00).
 
+Orele fixe nu se potrivesc în toate anotimpurile (vara soarele răsare la 06:30 și apune la 20:00). Alege **Interval rapid ▸ Cât produc panourile** ca să se folosească intervalul rapid cât timp panourile produc și cel lent în rest (`"mode": "production"` la `schedule`). Noaptea pluginul verifică în continuare la intervalul lent, deci producția e observată în câteva minute după răsărit, fără apeluri în plus. Estimarea apelurilor pe lună presupune atunci cam 12 ore de soare.
+
 - SwiftBar rulează pluginul la cel mai rapid dintre cele două intervale; în afara intervalului orar pluginul sare peste apelul API până trece intervalul mai lent, deci cota numără doar apelurile reale. Cu valorile implicite sunt cam 29.000 de apeluri pe lună, față de 43.200 la 1 min constant.
 - Dacă alegi un interval din lista simplă (**30 sec … 15 min**), programul se oprește și acel interval se folosește toată ziua.
 - **Actualizează acum** aduce mereu date noi, și în afara intervalului orar.
@@ -181,7 +183,7 @@ Setările fără secrete sunt în `~/.config/deye/config.json`:
 | `showDetails` | Doar în modul station: `false` dezactivează detaliile invertorului și cererea suplimentară pentru ele |
 | `detailsRefreshSeconds` | Doar în modul station: timpul minim între cererile de detalii ale invertorului |
 | `minFetchSeconds` | Opțional (implicit 60, `0` dezactivează). O actualizare manuală sau o schimbare de setare din meniu, la mai puțin de acest timp după ultima aducere de date, afișează datele din cache în loc să apeleze API-ul. Nu se aplică actualizărilor programate |
-| `schedule` | Opțional: actualizare după ora din zi, de ex. `{"enabled": true, "from": 8, "to": 17, "inside": "1m", "outside": "5m"}`: `inside` între orele `from` și `to` (0-23, ora locală), `outside` în restul zilei. Dezactivat implicit; vezi *Program de actualizare* |
+| `schedule` | Opțional: actualizare după ora din zi, de ex. `{"enabled": true, "from": 8, "to": 17, "inside": "1m", "outside": "5m"}`: `inside` între orele `from` și `to` (0-23, ora locală), `outside` în restul zilei. `"mode": "production"` ignoră orele: `inside` cât produc panourile, `outside` în rest. Dezactivat implicit; vezi *Program de actualizare* |
 | `menuTextColor` | Culoarea textului din meniul derulant. `auto` (implicit): contrast ridicat, negru în modul luminos și alb în cel întunecat, cu liniile de detaliu puțin mai estompate. `default`: griul șters al sistemului. Sau o culoare fixă, de ex. `#FFFFFF` sau `#000000,#FFFFFF` (luminos, întunecat) |
 | `titleFont` / `titleSize` | Opțional: numele fontului (de ex. `SFMono-Regular`) și dimensiunea pentru titlu |
 
@@ -229,7 +231,7 @@ Se păstrează doar hash-ul SHA-256 al parolei, pentru că asta așteaptă API-u
 ~/SwiftBar/deye.5m.py --set-language ro   # schimbă limba
 ~/SwiftBar/deye.5m.py --dump-device       # toate punctele de date ale invertorului (cheie, valoare, unitate)
 ~/SwiftBar/deye.5m.py --set-interval 2m   # același interval toată ziua (redenumește fișierul pluginului, oprește programul)
-~/SwiftBar/deye.5m.py --set-schedule enabled on   # program orar; și: from|to 0-23, inside|outside 1m
+~/SwiftBar/deye.5m.py --set-schedule enabled on   # program orar; și: mode hours|production, from|to 0-23, inside|outside 1m
 ~/SwiftBar/deye.5m.py --version
 ```
 

@@ -88,5 +88,13 @@
   "sched_outside": "Outside the window: {label}",
   "sched_from": "From: {hour}",
   "sched_to": "Until: {hour}",
-  "sched_title": "Refresh: {start}–{end} ({inside}), else {outside}"
+  "sched_title": "Refresh: {start}–{end} ({inside}), else {outside}",
+  "sched_title_production": "Refresh: {inside} while producing, else {outside}",
+  "sched_mode": "Fast interval: {mode}",
+  "sched_mode_production": "while the panels produce",
+  "sched_mode_hours": "during set hours",
+  "sched_inside_prod": "While producing: {label}",
+  "sched_outside_prod": "Not producing: {label}",
+  "battery_charged_today": "Charged today: {value}",
+  "battery_discharged_today": "Discharged today: {value}"
 }

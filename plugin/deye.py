@@ -38,7 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -50,7 +50,10 @@ PVSPLIT_FILE = os.path.join(CFG_DIR, "pvsplit.json")
 DAILY_FILE = os.path.join(CFG_DIR, "daily.json")
 INTERVALS = ["30s", "1m", "2m", "5m", "10m", "15m"]
 # Optional time-of-day schedule: a fast interval inside a daily window, a slow one outside.
-SCHEDULE_DEFAULTS = {"enabled": False, "from": 8, "to": 17, "inside": "1m", "outside": "5m"}
+SCHEDULE_DEFAULTS = {"enabled": False, "from": 8, "to": 17, "inside": "1m", "outside": "5m",
+                     "mode": "hours"}
+MODE_LABELS = {"production": "sched_mode_production", "hours": "sched_mode_hours"}
+SCHEDULE_MODES = ("hours", "production")   # production: "inside" while the panels produce
 SCHEDULE_INSIDE_OPTIONS = ["30s", "1m", "2m", "5m"]
 SCHEDULE_OUTSIDE_OPTIONS = ["1m", "2m", "5m", "10m", "15m"]
 DEFAULT_QUOTA = 100000
@@ -924,6 +927,12 @@ def details_battery(pt, cfg, s, t):
     if cap_kwh and soc is not None:
         stored = cap_kwh * soc / 100
         detail(t("battery_energy", stored=fmt_energy(stored), capacity=fmt_energy(cap_kwh)))
+    chg, dis = pt.val("DailyChargingEnergy"), pt.val("DailyDischargingEnergy")
+    if chg is not None:
+        detail(t("battery_charged_today", value=fmt_energy(chg)))
+    if dis is not None:
+        detail(t("battery_discharged_today", value=fmt_energy(dis)))
+    if cap_kwh and soc is not None:
         idle = float((cfg.get("thresholds") or {}).get("idleWatts", 20))
         reserve = float(cfg.get("batteryReservePercent", 10))
         if batt is not None and batt < -idle and soc < 100:
@@ -1188,6 +1197,8 @@ def schedule_cfg(cfg):
         for key in ("inside", "outside"):
             if valid_interval(raw.get(key)):
                 s[key] = raw[key]
+        if raw.get("mode") in SCHEDULE_MODES:
+            s["mode"] = raw["mode"]
         s["enabled"] = raw.get("enabled") is True
     return s
 
@@ -1197,14 +1208,26 @@ def window_hours(s):
 
 
 def schedule_interval(s, now=None):
-    """Interval that applies right now: 'inside' during the daily window, else 'outside'."""
+    """Interval that applies right now: 'inside' during the daily window (or, in production
+    mode, while the last reading shows the panels producing), else 'outside'."""
+    if s.get("mode") == "production":
+        return s["inside"] if producing_now() else s["outside"]
     now = now or time.localtime()
     hour = now.tm_hour + now.tm_min / 60
     return s["inside"] if (hour - s["from"]) % 24 < window_hours(s) else s["outside"]
 
 
+def producing_now():
+    """True if the last fetched summary shows PV power. At night the plugin still fetches at the
+    slow interval, so the first reading with sun switches to the fast interval."""
+    try:
+        return (read_json(LAST_FILE).get("pv") or 0) >= PV_ZERO_WATTS
+    except Exception:
+        return False
+
+
 def schedule_calls_per_month(s):
-    width = window_hours(s)
+    width = 12 if s.get("mode") == "production" else window_hours(s)   # production: ~12 h of sun
     per_day = (width * 3600 / interval_seconds(s["inside"])
                + (24 - width) * 3600 / interval_seconds(s["outside"]))
     return 30 * per_day
@@ -1259,7 +1282,7 @@ def refresh_now():
 
 
 def set_schedule(key, value):
-    usage = ("Usage: --set-schedule enabled on|off | from|to 0-23 | "
+    usage = ("Usage: --set-schedule enabled on|off | mode hours|production | from|to 0-23 | "
              "inside|outside <interval, e.g. 1m>")
     try:
         cfg = load_config()
@@ -1269,6 +1292,8 @@ def set_schedule(key, value):
     s = schedule_cfg(cfg)
     if key == "enabled" and value in ("on", "off"):
         s["enabled"] = value == "on"
+    elif key == "mode" and value in SCHEDULE_MODES:
+        s["mode"] = value
     elif key in ("from", "to") and value.isdigit() and 0 <= int(value) <= 23:
         s[key] = int(value)
     elif key in ("inside", "outside") and valid_interval(value):
@@ -1285,6 +1310,8 @@ def set_schedule(key, value):
 
 def sched_title(s, t):
     """Short summary, e.g. 'Refresh: 08:00–17:00 (1m), else 5m'."""
+    if s.get("mode") == "production":
+        return t("sched_title_production", inside=s["inside"], outside=s["outside"])
     return t("sched_title", start=f"{s['from']:02d}:00", end=f"{s['to']:02d}:00",
              inside=s["inside"], outside=s["outside"])
 
@@ -1307,14 +1334,24 @@ def menu_schedule(cfg, t, quota):
     print(f"----{clean(t('api_projection', calls=fmt_count(calls), quota=fmt_count(quota)))} | size=12"
           + (" color=red" if calls > quota else ""))
     print("-------")
-    for key, label_key, options in (("inside", "sched_inside", SCHEDULE_INSIDE_OPTIONS),
-                                    ("outside", "sched_outside", SCHEDULE_OUTSIDE_OPTIONS)):
+    print(f"----{clean(t('sched_mode', mode=t(MODE_LABELS[s['mode']])))} | {NOOP}")
+    for mode, label_key in (("production", "sched_mode_production"), ("hours", "sched_mode_hours")):
+        mark = " checked=true" if mode == s["mode"] else ""
+        print(f'------{clean(t(label_key)[:1].upper() + t(label_key)[1:])} | bash="{SELF}" param1=--set-schedule param2=mode '
+              f'param3={mode} terminal=false refresh=true{mark}')
+    prod = s["mode"] == "production"
+    for key, label_key, options in (("inside", "sched_inside_prod" if prod else "sched_inside",
+                                     SCHEDULE_INSIDE_OPTIONS),
+                                    ("outside", "sched_outside_prod" if prod else "sched_outside",
+                                     SCHEDULE_OUTSIDE_OPTIONS)):
         print(f"----{clean(t(label_key, label=interval_label(s[key])))} | {NOOP}")
         for iv in options:
             mark = " checked=true" if iv == s[key] else ""
             print(f'------{clean(interval_label(iv))} | bash="{SELF}" param1=--set-schedule '
                   f'param2={key} param3={iv} terminal=false refresh=true{mark}')
     for key, label_key in (("from", "sched_from"), ("to", "sched_to")):
+        if s["mode"] == "production":
+            break
         print(f"----{clean(t(label_key, hour=hours(s[key])))} | {NOOP}")
         for h in range(24):
             mark = " checked=true" if h == s[key] else ""

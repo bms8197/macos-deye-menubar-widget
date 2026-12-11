@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0 — 2026-12-10
+
+- Refresh schedule: new *Fast interval* choice **While the panels produce** (`schedule.mode: "production"`, CLI `--set-schedule mode production`). The *inside* interval (1 min) applies while the last reading shows PV power, the *outside* one (5 min) when the panels produce nothing, so it follows sunrise and sunset instead of fixed hours. No extra calls: at night the plugin keeps fetching at the slow interval and the first reading with sun switches to the fast one. **During set hours** (the default) keeps the previous behavior.
+- Battery section: a new line under the stored energy shows today's charged and discharged energy (`Charged today: 7.6kWh`, `Discharged today: 1.2kWh`, two lines), from the inverter's daily counters already fetched, so no extra call.
+
 ## 1.6.1 — 2026-12-10
 
 - *Production by day*: the current day is now listed first in its month, marked *Today* (*Azi*), for example `10.12: 4.9kWh (Today)`. It comes from the live data already fetched (the inverter's daily total and the cached PV1 / PV2 shares), so it costs no API call, and it is included in the month's total. It is not stored: the next morning the finished day comes from the cloud as before.

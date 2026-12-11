@@ -87,5 +87,13 @@
   "sched_outside": "În afara intervalului: {label}",
   "sched_from": "De la: {hour}",
   "sched_to": "Până la: {hour}",
-  "sched_title": "Actualizare: {start}–{end} ({inside}), în rest {outside}"
+  "sched_title": "Actualizare: {start}–{end} ({inside}), în rest {outside}",
+  "sched_title_production": "Reîmprospătare: {inside} cât se produce, altfel {outside}",
+  "sched_mode": "Interval rapid: {mode}",
+  "sched_mode_production": "cât produc panourile",
+  "sched_mode_hours": "în orele setate",
+  "sched_inside_prod": "Cât se produce: {label}",
+  "sched_outside_prod": "Fără producție: {label}",
+  "battery_charged_today": "Încărcat azi: {value}",
+  "battery_discharged_today": "Descărcat azi: {value}"
 }

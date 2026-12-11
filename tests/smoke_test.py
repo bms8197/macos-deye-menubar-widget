@@ -132,6 +132,7 @@ def main():
     expect("PV strings listed", "PV1: 255W" in main_menu and "PV2: 338W" in main_menu
            and "PV3" not in main_menu)
     expect("grid positive = import", "Grid: importing 32W" in out)
+    expect("battery shows today charged and discharged", "Charged today: 1.2kWh" in main_menu and "Discharged today: 0.5kWh" in main_menu)
     expect("battery submenu", "\nBattery\n" in out and "Cycles (estimated)" in out)
     expect("energy submenus", "Energy today" in out and "Grid independence: 36%" in out)
     expect("no frequency in main menu", "Frequency" not in main_menu)
@@ -433,7 +434,7 @@ def main():
         run("--set-schedule", key, value)
     sch = json.loads((cfg_dir / "config.json").read_text())["schedule"]
     expect("schedule saved", sch == {"enabled": True, "from": inside_from, "to": inside_to,
-                                     "inside": "1m", "outside": "5m"})
+                                     "inside": "1m", "outside": "5m", "mode": "hours"})
     set_attempt_age(40)
     before = api_count()
     run()
@@ -457,6 +458,22 @@ def main():
     expect("schedule shown in the menu", f"Refresh: {outside_from:02d}:00–{outside_to:02d}:00 (1m), else 5m" in out
            and "Inside the window: 1 min" in out and "param1=--refresh-now" in out
            and f"param1=--set-schedule param2=from param3={inside_from} " in out)
+    run("--set-schedule", "mode", "production")
+    expect("invalid schedule mode rejected", run("--set-schedule", "mode", "moon")[0] == 1)
+    last_file = cfg_dir / "last.json"
+    last = json.loads(last_file.read_text())
+    last_file.write_text(json.dumps(dict(last, pv=0)))
+    set_attempt_age(100)
+    before = api_count()
+    run()
+    expect("production mode, no sun: slow interval", api_count() == before)
+    last_file.write_text(json.dumps(dict(last, pv=800)))
+    set_attempt_age(100)
+    run()
+    expect("production mode, sun: fast interval", api_count() == before + 1)
+    _, out, _ = run()
+    expect("production mode shown in the menu", "Refresh: 1m while producing, else 5m" in out
+           and "param2=mode param3=hours " in out and "Until:" not in out)
     run("--set-interval", "2m")
     expect("--set-interval turns the schedule off", json.loads(
         (cfg_dir / "config.json").read_text())["schedule"]["enabled"] is False
