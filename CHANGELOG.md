@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1 — 2026-12-11
+
+- Battery section: the voltage / current / temperature line is gone (it is in the *Battery* submenu).
+
 ## 1.7.0 — 2026-12-10
 
 - Refresh schedule: new *Fast interval* choice **While the panels produce** (`schedule.mode: "production"`, CLI `--set-schedule mode production`). The *inside* interval (1 min) applies while the last reading shows PV power, the *outside* one (5 min) when the panels produce nothing, so it follows sunrise and sunset instead of fixed hours. No extra calls: at night the plugin keeps fetching at the slow interval and the first reading with sun switches to the fast one. **During set hours** (the default) keeps the previous behavior.

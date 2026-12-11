@@ -38,7 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -912,15 +912,6 @@ def details_load(pt, t):
 
 
 def details_battery(pt, cfg, s, t):
-    v = pt.val("BatteryVoltage", "BMSVoltage")
-    a = pt.val("BatteryTotalCurrent", "BatteryCurrent1", "BMSCurrent")
-    temp = pt.val("Temperature- Battery", "BatteryTemperature", "BMSTemperature")
-    line = join(f"{v:.2f}V" if v is not None else None,
-                f"{a:.1f}A" if a is not None else None,
-                f"{temp:.0f}°C" if temp is not None else None)
-    if line:
-        detail(line)
-
     # Capacity: config override, else rated Ah × nominal voltage (51.2V for 16s LiFePO4)
     cap_kwh = battery_capacity_kwh(pt, cfg)
     soc, batt = s.get("soc"), s.get("battery")
