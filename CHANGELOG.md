@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.8.0 — 2026-12-13
+
+- New **Export to Excel…** at the bottom of *Production by day* (CLI `--export-excel`): writes `deye-production-<date>.xlsx` to `~/Downloads` (`exportDir`) and shows it in Finder (`exportReveal`). Sheets: *Summary* (first and last day, total, average per day, best day, share per PV string), *Years*, *Months* and *Days* (one row per day: total, PV1, PV2, filterable, frozen header). Years and months have day counts, totals, per-string sums, average and best day, with a total row using formulas. Days without the per-string detail (older than about 90 days) are marked *total only*. Built from the stored daily history plus today, so it makes no API call; the .xlsx is written with the standard library only.
 ## 1.7.1 — 2026-12-11
 
 - Battery section: the voltage / current / temperature line is gone (it is in the *Battery* submenu).

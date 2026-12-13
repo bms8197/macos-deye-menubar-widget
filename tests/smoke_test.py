@@ -383,6 +383,25 @@ def main():
            f"\n----{today_s[8:]}.{today_s[5:7]}: 3.3kWh (Today) | " in out
            and f"\n--{names[_dt.date.today().month - 1]} {today_s[:4]}: " in out)
     expect("today is not stored (it would freeze at a partial value)", today_s not in store["days"])
+    expect("export item in the submenu", "\n--Export to Excel… | bash=" in out and "param1=--export-excel" in out)
+    import zipfile as _zf
+    export_dir = cfg_dir / "export"
+    (cfg_dir / "config.json").write_text(json.dumps(dict(cfg, dailyHistory=True, exportDir=str(export_dir),
+                                                         exportReveal=False)))
+    code, out_path, _ = run("--export-excel")
+    xlsx = _zf.ZipFile(out_path.strip())
+    sheets = {n: xlsx.read(n).decode() for n in xlsx.namelist() if n.startswith("xl/worksheets/")}
+    wb = xlsx.read("xl/workbook.xml").decode()
+    expect("Excel export writes a workbook with four sheets", code == 0 and len(sheets) == 4
+           and all(f'name="{n}"' in wb for n in ("Summary", "Years", "Months", "Days")))
+    days_xml = sheets["xl/worksheets/sheet4.xml"]
+    expect("Excel export lists each day with total and per-string values",
+           "PV1 (kWh)" in days_xml and "PV2 (kWh)" in days_xml and "<v>3.0</v>" in days_xml and "<v>6.0</v>" in days_xml
+           and "total only" in days_xml and "autoFilter" in days_xml)
+    expect("Excel export has year totals with a formula", "SUM(" in sheets["xl/worksheets/sheet2.xml"]
+           and str(_dt.date.today().year) in sheets["xl/worksheets/sheet2.xml"])
+    (cfg_dir / "config.json").write_text(json.dumps(dict(cfg, dailyHistory=True, historyMonths=6,
+                                                         historyCallsPerRun=50, pvHistoryMinutes=0)))
     calls = STATE["daily_calls"]
     fresh_run()
     expect("nothing is fetched again once the history is complete", STATE["daily_calls"] == calls)

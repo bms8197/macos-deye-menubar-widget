@@ -37,8 +37,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+from xml.sax.saxutils import escape
 
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -855,6 +857,8 @@ def submenu_history(pt, cfg, t):
                     print(row(f"PV{k}: {fmt_energy(v)}", "------"))
     if missing:
         print(f"--{clean(t('history_no_split'))} | size=10 color={NOTE_COLOR}")
+    print("-----")
+    print(f'--{clean(t("export_menu"))} | bash="{SELF}" param1=--export-excel terminal=false refresh=false')
 
 
 def details_pv(pt, t, cfg):
@@ -1430,6 +1434,275 @@ def render_not_configured(t):
     print(clean(t("not_configured")))
 
 
+# ---------------------------------------------------------------- Excel export
+
+# cellXfs indexes of the styles in XLSX_STYLES
+S_HEAD, S_NUM, S_TITLE, S_DATE, S_TOTAL, S_TOTAL_TEXT, S_INT, S_NOTE, S_TOTAL_INT = 1, 2, 3, 4, 5, 6, 7, 8, 9
+XLSX_STYLES = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    '<numFmts count="2"><numFmt numFmtId="164" formatCode="0.0"/>'
+    '<numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd"/></numFmts>'
+    '<fonts count="5">'
+    '<font><sz val="11"/><name val="Calibri"/></font>'
+    '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+    '<font><b/><sz val="16"/><color rgb="FFB26A00"/><name val="Calibri"/></font>'
+    '<font><b/><sz val="11"/><name val="Calibri"/></font>'
+    '<font><i/><sz val="10"/><color rgb="FF8E8E93"/><name val="Calibri"/></font></fonts>'
+    '<fills count="4"><fill><patternFill patternType="none"/></fill>'
+    '<fill><patternFill patternType="gray125"/></fill>'
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE08A00"/><bgColor indexed="64"/></patternFill></fill>'
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF1D6"/><bgColor indexed="64"/></patternFill></fill></fills>'
+    '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+    '<border><left/><right/><top style="thin"><color rgb="FFE08A00"/></top><bottom/><diagonal/></border></borders>'
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+    '<cellXfs count="10">'
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">'
+    '<alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1">'
+    '<alignment horizontal="left"/></xf>'
+    '<xf numFmtId="164" fontId="3" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>'
+    '<xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
+    '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+    '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    '<xf numFmtId="1" fontId="3" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>'
+    '</cellXfs></styleSheet>')
+
+
+def xlsx_col(i):
+    name = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        name = chr(65 + r) + name
+    return name
+
+
+def xlsx_text(value):
+    return escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value)))
+
+
+def xlsx_cell(ref, cell):
+    """cell: None, a str, a number, a datetime.date, or a tuple (value, style[, formula])."""
+    style, formula = 0, None
+    if isinstance(cell, tuple):
+        cell, style, formula = (cell + (None,))[:3]
+    if cell is None and formula is None:
+        return ""
+    if isinstance(cell, datetime.date):
+        cell = (cell - datetime.date(1899, 12, 30)).days
+        style = style or S_DATE
+    s = f' s="{style}"' if style else ""
+    if isinstance(cell, str):
+        return f'<c r="{ref}"{s} t="inlineStr"><is><t xml:space="preserve">{xlsx_text(cell)}</t></is></c>'
+    f = f"<f>{xlsx_text(formula)}</f>" if formula else ""
+    if not style and not isinstance(cell, bool):
+        s = f' s="{S_NUM}"'
+    return f'<c r="{ref}"{s}>{f}<v>{cell}</v></c>'
+
+
+def xlsx_sheet(rows, widths, freeze=None, autofilter=None):
+    out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+           '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">']
+    if freeze:
+        out.append(f'<sheetViews><sheetView workbookViewId="0"><pane ySplit="{freeze}" '
+                   f'topLeftCell="A{freeze + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>')
+    out.append("<cols>" + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>'
+                                  for i, w in enumerate(widths)) + "</cols><sheetData>")
+    for r, row in enumerate(rows, 1):
+        cells = "".join(xlsx_cell(f"{xlsx_col(c)}{r}", cell) for c, cell in enumerate(row))
+        out.append(f'<row r="{r}"' + (' ht="30" customHeight="1"' if row and isinstance(row[0], tuple)
+                                      and row[0][1:2] == (S_HEAD,) else "") + f">{cells}</row>")
+    out.append("</sheetData>")
+    if autofilter:
+        out.append(f'<autoFilter ref="{autofilter}"/>')
+    out.append("</worksheet>")
+    return "".join(out)
+
+
+def write_xlsx(path, sheets):
+    """sheets: [(name, xml)]. A minimal .xlsx written with the standard library only."""
+    n = len(sheets)
+    content_types = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                     '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                     '<Default Extension="xml" ContentType="application/xml"/>'
+                     '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                     '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+                     + "".join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                               for i in range(1, n + 1)) + "</Types>")
+    rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+    workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+                + "".join(f'<sheet name="{xlsx_text(name)[:31]}" sheetId="{i}" r:id="rId{i}"/>'
+                          for i, (name, _) in enumerate(sheets, 1)) + "</sheets></workbook>")
+    wb_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+               '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+               + "".join(f'<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>'
+                         for i in range(1, n + 1))
+               + f'<Relationship Id="rId{n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", content_types)
+        z.writestr("_rels/.rels", rels)
+        z.writestr("xl/workbook.xml", workbook)
+        z.writestr("xl/_rels/workbook.xml.rels", wb_rels)
+        z.writestr("xl/styles.xml", XLSX_STYLES)
+        for i, (_, xml) in enumerate(sheets, 1):
+            z.writestr(f"xl/worksheets/sheet{i}.xml", xml)
+    os.replace(tmp, path)
+
+
+def export_days():
+    """Every stored day plus today (from the cached device data, if it is from today)."""
+    days = {d: v for d, v in (read_json(DAILY_FILE).get("days") or {}).items()
+            if isinstance(v, dict) and num(v.get("total")) is not None}
+    try:
+        if datetime.date.fromtimestamp(os.path.getmtime(DEVICE_FILE)) == datetime.date.today():
+            live = today_entry(Points(cached_device()))
+            if live:
+                days[datetime.date.today().isoformat()] = live
+    except Exception:
+        pass
+    return days
+
+
+def build_export(days, t):
+    """The workbook sheets: Summary, Years, Months, Days. Returns [(name, xml)]."""
+    dates = sorted(days)
+    parse = datetime.date.fromisoformat
+    strings = sorted({k for v in days.values() if isinstance(v.get("pv"), dict)
+                      for k, x in v["pv"].items() if x > 0})
+    pvh = [t("export_pv", n=k) for k in strings]
+
+    def pv_of(d):
+        split = days[d].get("pv")
+        return [round(split.get(k, 0.0), 2) if isinstance(split, dict) else None for k in strings]
+
+    def head(labels):
+        return [(x, S_HEAD) for x in labels]
+
+    def agg(group):
+        """Rows per group key (a function of the date string), plus the grand total row."""
+        keys = sorted({group(d) for d in dates})
+        out = []
+        for key in keys:
+            ds = [d for d in dates if group(d) == key]
+            tot = sum(days[d]["total"] for d in ds)
+            pvs = [sum(x for x in (pv_of(d)[i] for d in ds) if x is not None) if any(
+                pv_of(d)[i] is not None for d in ds) else None for i in range(len(strings))]
+            out.append((key, ds, tot, pvs))
+        return out
+
+    # Days sheet
+    rows = [head([t("export_date"), t("export_year"), t("export_month"), t("export_total")] + pvh
+                 + [t("export_note")])]
+    for d in dates:
+        dt = parse(d)
+        split = pv_of(d)
+        note = "" if all(x is not None for x in split) or not strings else t("export_no_split")
+        rows.append([dt, (dt.year, S_INT), t(f"month_{dt.month}"), round(days[d]["total"], 2)] + split
+                    + [(note, S_NOTE) if note else None])
+    last = len(rows)
+    ncols = 4 + len(strings) + 1
+    day_sheet = xlsx_sheet(rows, [12, 7, 12, 14] + [12] * len(strings) + [34], freeze=1,
+                           autofilter=f"A1:{xlsx_col(ncols - 1)}{last}")
+
+    def split_note(ds):
+        """Why the PV columns of a period do not add up to its total."""
+        have = sum(1 for d in ds if isinstance(days[d].get("pv"), dict))
+        if have == len(ds):
+            return None
+        text = t("export_note_none") if not have else t("export_note_partial", have=have, all=len(ds))
+        return (text, S_NOTE)
+
+    def table(groups, first_labels, first_cells, widths):
+        n = len(first_labels)
+        rows = [head(first_labels + [t("export_col_days"), t("export_total")] + pvh
+                     + [t("export_avg"), t("export_best_kwh")] + ([t("export_note")] if strings else []))]
+        for key, ds, tot, pvs in groups:
+            rows.append(first_cells(key) + [(len(ds), S_INT), round(tot, 2)] + [None if p is None else round(p, 2) for p in pvs]
+                        + [round(tot / len(ds), 2), round(max(days[d]["total"] for d in ds), 2)]
+                        + ([split_note(ds)] if strings else []))
+        r1, r2 = 2, len(rows)
+        cols = range(n, n + 2 + len(strings))
+        tot_row = [(t("export_total_row"), S_TOTAL_TEXT)] + [("", S_TOTAL_TEXT)] * (n - 1)
+        for c in cols:
+            letter = xlsx_col(c)
+            value = sum(len(g[1]) for g in groups) if c == n else (
+                sum(g[2] for g in groups) if c == n + 1 else sum(g[3][c - n - 2] or 0 for g in groups))
+            tot_row.append((value if c == n else round(value, 2), S_TOTAL_INT if c == n else S_TOTAL,
+                            f"SUM({letter}{r1}:{letter}{r2})"))
+        every = sum(len(g[1]) for g in groups)
+        tot_row += [(round(sum(g[2] for g in groups) / every, 2), S_TOTAL, f"{xlsx_col(n + 1)}{r2 + 1}/{xlsx_col(n)}{r2 + 1}"),
+                    (round(max(days[d]["total"] for g in groups for d in g[1]), 2), S_TOTAL,
+                     f"MAX({xlsx_col(n + 2 + len(strings) + 1)}{r1}:{xlsx_col(n + 2 + len(strings) + 1)}{r2})")]
+        rows.append(tot_row)
+        rows.append([])
+        if strings:
+            rows.append([(t("export_pv_note"), S_NOTE)])
+        return xlsx_sheet(rows, widths, freeze=1)
+
+    widths_tail = [9, 14] + [12] * len(strings) + [16, 14] + ([46] if strings else [])
+    year_sheet = table(agg(lambda d: d[:4]), [t("export_year")], lambda k: [(int(k), S_INT)], [8] + widths_tail)
+    month_sheet = table(agg(lambda d: d[:7]), [t("export_year"), t("export_month")],
+                        lambda k: [(int(k[:4]), S_INT), t(f"month_{int(k[5:])}")], [8, 14] + widths_tail)
+
+    # Summary sheet
+    total = sum(v["total"] for v in days.values())
+    best = max(dates, key=lambda d: days[d]["total"])
+    with_split = [d for d in dates if isinstance(days[d].get("pv"), dict)]
+    rows = [[(t("export_title"), S_TITLE)],
+            [(f"{t('export_generated')}: {datetime.datetime.now():%Y-%m-%d %H:%M}", S_NOTE)], [],
+            [(t("export_first_day"), S_TOTAL_TEXT), parse(dates[0])],
+            [(t("export_last_day"), S_TOTAL_TEXT), parse(dates[-1])],
+            [(t("export_col_days"), S_TOTAL_TEXT), (len(dates), S_INT)],
+            [(t("export_total"), S_TOTAL_TEXT), (round(total, 2), S_TOTAL)],
+            [(t("export_avg"), S_TOTAL_TEXT), (round(total / len(dates), 2), S_TOTAL)],
+            [(t("export_best"), S_TOTAL_TEXT), (round(days[best]["total"], 2), S_TOTAL), parse(best)]]
+    for i, k in enumerate(strings):
+        part = sum(days[d]["pv"].get(k, 0.0) for d in with_split)
+        base = sum(days[d]["total"] for d in with_split)
+        rows.append([(pvh[i], S_TOTAL_TEXT), (round(part, 2), S_TOTAL),
+                     (f"{part / base:.0%}" if base else "", S_NOTE)])
+    if strings:
+        rows += [[], [(t("export_pv_note"), S_NOTE)]]
+    summary = xlsx_sheet(rows, [30, 14, 14])
+    return [(t("export_sheet_summary"), summary), (t("export_sheet_years"), year_sheet),
+            (t("export_sheet_months"), month_sheet), (t("export_sheet_days"), day_sheet)]
+
+
+def export_excel():
+    """Menu: Production by day > Export to Excel. Writes an .xlsx to ~/Downloads (config
+    "exportDir") and shows it in Finder."""
+    try:
+        cfg = load_config()
+        t = I18n(resolve_language(cfg))
+        days = export_days()
+        if not days:
+            raise RuntimeError("no daily data yet")
+        folder = os.path.expanduser(str(cfg.get("exportDir") or "~/Downloads"))
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"deye-production-{datetime.date.today().isoformat()}.xlsx")
+        write_xlsx(path, build_export(days, t))
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    print(path)
+    if cfg.get("exportReveal", True):
+        try:
+            subprocess.run(["/usr/bin/open", "-R", path], timeout=10)
+        except Exception:
+            pass
+    return 0
+
+
 # ---------------------------------------------------------------- entry points
 
 def check():
@@ -1570,6 +1843,8 @@ def main():
         return set_interval(args[1])
     if args[:1] == ["--set-schedule"] and len(args) > 2:
         return set_schedule(args[1], args[2].lower())
+    if args[:1] == ["--export-excel"]:
+        return export_excel()
     if args[:1] == ["--refresh-now"]:
         return refresh_now()
     if args[:1] == ["--dump-device"]:

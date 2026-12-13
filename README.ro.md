@@ -92,7 +92,7 @@ Meniul arată valorile principale, cu linii de detaliu sub fiecare:
 - **Totaluri ▸**: aceleași contoare de la instalare.
 - **Baterie ▸**: SoC, tensiune, curent, putere, temperatură, valori BMS, capacitate, energie încărcată / descărcată (azi și total), cicluri estimate, firmware.
 - **Invertor ▸**: putere de ieșire (totală și pe fază), temperatură, starea releului de rețea, putere nominală și firmware.
-- **Producție pe zile ▸**: o intrare pe lună cu totalul ei (întâi PV1 / PV2 ale lunii, când sunt cunoscute), iar în ea un rând pe zi, începând cu azi (marcat *Azi*) (treci cu mouse-ul peste o zi pentru total și defalcarea PV1 / PV2), până la prima zi pentru care există date în cloud. La mai mult de aproximativ 90 de zile cloud-ul nu mai păstrează detaliul pe string, deci acele zile arată doar totalul.
+- **Producție pe zile ▸**: o intrare pe lună cu totalul ei (întâi PV1 / PV2 ale lunii, când sunt cunoscute), iar în ea un rând pe zi, începând cu azi (marcat *Azi*) (treci cu mouse-ul peste o zi pentru total și defalcarea PV1 / PV2), până la prima zi pentru care există date în cloud. La mai mult de aproximativ 90 de zile cloud-ul nu mai păstrează detaliul pe string, deci acele zile arată doar totalul. La final, **Exportă în Excel…** scrie `deye-production-<data>.xlsx` în folderul Downloads și îl arată în Finder: foile *Sumar* (prima/ultima zi, total, medie, cea mai bună zi, ponderea fiecărui string), *Ani*, *Luni* și *Zile* (un rând pe zi cu totalul și fiecare string, cu filtre), cu totaluri și medii. Nu cere apeluri API în plus și nici programe suplimentare (fișierul e scris chiar de plugin).
 
 Liniile de detaliu apar doar pentru valorile pe care invertorul tău le raportează, deci un invertor monofazat arată o singură fază, iar stringurile PV nefolosite sunt ascunse.
 
@@ -175,6 +175,7 @@ Setările fără secrete sunt în `~/.config/deye/config.json`:
 | `lowBatteryColor` | Culoarea titlului când bateria e slabă; galben implicit, ca să rămână vizibil pe bare de meniu roșii sau întunecate |
 | `monthlyQuota` | Apeluri API permise pe lună (implicit 100000), folosite la proiecția din meniul Interval actualizare |
 | `pvHistoryMinutes` | Cât de des, în minute (implicit 5), se recalculează energia de azi pe string din istoricul invertorului: un apel API în plus de fiecare dată (cel mult cam 8.600 pe lună la 5 dacă ar rula non-stop; în practică doar ziua, deci mult mai puțin). `0` o oprește |
+| `exportDir`, `exportReveal` | Opțional: unde salvează *Exportă în Excel…* fișierul (implicit `~/Downloads`) și dacă îl arată apoi în Finder (implicit `true`) |
 | `dailyHistory` | `true` (implicit) păstrează producția fiecărei zile în `daily.json` și arată submeniul *Producție pe zile*; `false` îl oprește. Prima completare cere cam 100 de apeluri API, repartizate pe mai multe actualizări (`historyCallsPerRun`, implicit 8); apoi cam 2 apeluri pe zi |
 | `historyMonths` | Câte luni înapoi merge istoricul zilnic (implicit 12; se oprește mai devreme la prima lună fără date) |
 | `dataSource` | `device` (implicit, o cerere cu toate datele) sau `station` (rezumatul stației, plus detaliile invertorului cel mult la fiecare `detailsRefreshSeconds`) |
