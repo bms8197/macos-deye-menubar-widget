@@ -423,6 +423,16 @@ def main():
     expect("dailyHistory off: no calls and no submenu", STATE["daily_calls"] == 0 and "Production by day" not in out)
     (cfg_dir / "config.json").write_text(json.dumps(cfg))
 
+    print("battery levels while discharging")
+    (cfg_dir / "config.json").write_text(json.dumps(dict(cfg, invertBatterySign=True, batteryReservePercent=10,
+                                                         thresholds={"lowBatteryPercent": 30})))
+    _, out, _ = fresh_run()
+    main_part = out.split("\nBattery\n")[0]
+    expect("time to the low-battery level and to shutdown only in the Battery submenu",
+           "Down to" not in main_part and "Battery shutdown: 10% (~" in main_part and "\n--Down to 30% in ~" in out and "\n--Shutdown 10% in ~" in out
+           and out.index("Down to 30%") < out.index("Shutdown 10%"))
+    (cfg_dir / "config.json").write_text(json.dumps(cfg))
+
     print("minimum fetch age")
     def api_count():
         return json.loads((cfg_dir / "usage.json").read_text())["count"]

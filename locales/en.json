@@ -121,5 +121,7 @@
   "export_pv_note": "PV1/PV2 columns add up only the days that have the split (the Deye Cloud keeps that detail for about 90 days), so they can be lower than the total.",
   "export_note_none": "no PV1/PV2 detail (older than ~90 days): only the total",
   "export_note_partial": "PV1/PV2 cover only {have} of {all} days (the rest: total only)",
-  "export_ratio": "PV{b} vs PV{a} (%)"
+  "export_ratio": "PV{b} vs PV{a} (%)",
+  "battery_shutdown": "Battery shutdown: {percent} (~{duration})",
+  "battery_shutdown_in": "Shutdown {percent} in ~{duration}"
 }

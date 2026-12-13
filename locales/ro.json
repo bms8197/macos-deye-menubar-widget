@@ -120,5 +120,7 @@
   "export_pv_note": "Coloanele PV1/PV2 adună doar zilele care au defalcarea (Deye Cloud păstrează acel detaliu cam 90 de zile), deci pot fi mai mici decât totalul.",
   "export_note_none": "fără detaliu PV1/PV2 (mai vechi de ~90 de zile): doar totalul",
   "export_note_partial": "PV1/PV2 acoperă doar {have} din {all} zile (restul: doar totalul)",
-  "export_ratio": "PV{b} față de PV{a} (%)"
+  "export_ratio": "PV{b} față de PV{a} (%)",
+  "battery_shutdown": "Oprire baterie: {percent} (~{duration})",
+  "battery_shutdown_in": "Oprire {percent} în ~{duration}"
 }

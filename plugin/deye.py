@@ -40,7 +40,7 @@ import urllib.request
 import zipfile
 from xml.sax.saxutils import escape
 
-VERSION = "1.8.2"
+VERSION = "1.8.3"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -931,12 +931,11 @@ def details_battery(pt, cfg, s, t):
         detail(t("battery_discharged_today", value=fmt_energy(dis)))
     if cap_kwh and soc is not None:
         idle = float((cfg.get("thresholds") or {}).get("idleWatts", 20))
-        reserve = float(cfg.get("batteryReservePercent", 10))
         if batt is not None and batt < -idle and soc < 100:
             detail(t("battery_full_in", duration=fmt_duration(cap_kwh * (100 - soc) / 100 / (-batt / 1000))))
-        elif batt is not None and batt > idle and soc > reserve:
-            detail(t("battery_reserve_in", percent=f"{reserve:.0f}%",
-                     duration=fmt_duration(cap_kwh * (soc - reserve) / 100 / (batt / 1000))))
+        levels = battery_levels(pt, cfg, s)
+        if levels:                               # the shutdown level is the last one
+            detail(t("battery_shutdown", percent=levels[-1][0], duration=levels[-1][1]))
 
 
 def details_grid(pt, t):
@@ -1009,7 +1008,19 @@ def battery_capacity_kwh(pt, cfg):
     return cap
 
 
-def submenu_battery(pt, cfg, t):
+def battery_levels(pt, cfg, s):
+    """While discharging: [(percent label, duration)] to the low-battery level and to shutdown."""
+    cap, soc, batt = battery_capacity_kwh(pt, cfg), s.get("soc"), s.get("battery")
+    idle = float((cfg.get("thresholds") or {}).get("idleWatts", 20))
+    if not cap or soc is None or batt is None or batt <= idle:
+        return []
+    reserve = float(cfg.get("batteryReservePercent", 10))
+    low = float((cfg.get("thresholds") or {}).get("lowBatteryPercent", 20))
+    return [(f"{level:.0f}%", fmt_duration(cap * (soc - level) / 100 / (batt / 1000)))
+            for level in ([low] if low > reserve else []) + [reserve] if soc > level]
+
+
+def submenu_battery(pt, cfg, t, s):
     rows = []
     soc, bms_soc = pt.val("SOC"), pt.val("BMSSOC")
     if soc is not None:
@@ -1022,6 +1033,9 @@ def submenu_battery(pt, cfg, t):
         rows.append(t("b_current", value=f"{a:.2f}A"))
     if pw is not None:
         rows.append(t("b_power", value=fmt_power(pw)))
+    levels = battery_levels(pt, cfg, s)               # the last one is the shutdown level
+    rows += [t("battery_reserve_in" if i < len(levels) - 1 else "battery_shutdown_in", percent=p, duration=d)
+             for i, (p, d) in enumerate(levels)]
     temp = pt.val("Temperature- Battery", "BatteryTemperature", "BMSTemperature")
     if temp is not None:
         rows.append(t("b_temperature", value=f"{temp:.1f}°C"))
@@ -1119,7 +1133,7 @@ def render(s, cfg, t, dev=None, stale_error=None):
         print("---")
         submenu_energy(pt, t, t("energy_today"), ENERGY_TODAY, ratio=True)
         submenu_energy(pt, t, t("energy_total"), ENERGY_TOTAL)
-        submenu_battery(pt, cfg, t)
+        submenu_battery(pt, cfg, t, s)
         submenu_inverter(pt, t)
         submenu_history(pt, cfg, t)
     menu_footer(cfg, t)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.3 — 2026-12-14
+
+- *Battery* submenu: while discharging, it lists the time to the low-battery level (`thresholds.lowBatteryPercent`, 20% by default) and to shutdown (`batteryReservePercent`), for example *Down to 25% in ~10h 52m* and *Shutdown 10% in ~15h 31m*. Only levels below the current charge are listed. The main menu keeps *Full in …* when charging and shows *Battery shutdown: 10% (~13h 11m)* when discharging (one line instead of two).
+
 ## 1.8.2 — 2026-12-13
 
 - Excel export: new column **PV2 vs PV1 (%)** (*PV2 față de PV1*) in the *Days*, *Months* and *Years* sheets (with a formula, and a total row) and a line in *Summary*: how much the second string produced as a percentage of the first. Empty for days without the per-string detail; shown only when at least two strings produced.
