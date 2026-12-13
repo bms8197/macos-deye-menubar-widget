@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2 — 2026-12-13
+
+- Excel export: new column **PV2 vs PV1 (%)** (*PV2 față de PV1*) in the *Days*, *Months* and *Years* sheets (with a formula, and a total row) and a line in *Summary*: how much the second string produced as a percentage of the first. Empty for days without the per-string detail; shown only when at least two strings produced.
+
 ## 1.8.1 — 2026-12-13
 
 - *Export to Excel…* is now a submenu with one entry per language (English, Română): the workbook headers, months and notes follow the chosen language instead of the menu language. CLI: `--export-excel [en|ro]`; the file name ends with the language code (`deye-production-<date>-ro.xlsx`).

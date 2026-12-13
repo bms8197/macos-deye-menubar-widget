@@ -40,7 +40,7 @@ import urllib.request
 import zipfile
 from xml.sax.saxutils import escape
 
-VERSION = "1.8.1"
+VERSION = "1.8.2"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -1439,11 +1439,12 @@ def render_not_configured(t):
 # ---------------------------------------------------------------- Excel export
 
 # cellXfs indexes of the styles in XLSX_STYLES
-S_HEAD, S_NUM, S_TITLE, S_DATE, S_TOTAL, S_TOTAL_TEXT, S_INT, S_NOTE, S_TOTAL_INT = 1, 2, 3, 4, 5, 6, 7, 8, 9
+S_HEAD, S_NUM, S_TITLE, S_DATE, S_TOTAL, S_TOTAL_TEXT, S_INT, S_NOTE, S_TOTAL_INT, S_PCT, S_TOTAL_PCT = (
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
 XLSX_STYLES = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-    '<numFmts count="2"><numFmt numFmtId="164" formatCode="0.0"/>'
+    '<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="166" formatCode="0.0%"/>'
     '<numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd"/></numFmts>'
     '<fonts count="5">'
     '<font><sz val="11"/><name val="Calibri"/></font>'
@@ -1458,7 +1459,7 @@ XLSX_STYLES = (
     '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
     '<border><left/><right/><top style="thin"><color rgb="FFE08A00"/></top><bottom/><diagonal/></border></borders>'
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    '<cellXfs count="10">'
+    '<cellXfs count="12">'
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">'
     '<alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
@@ -1471,6 +1472,8 @@ XLSX_STYLES = (
     '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
     '<xf numFmtId="1" fontId="3" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>'
+    '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+    '<xf numFmtId="166" fontId="3" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>'
     '</cellXfs></styleSheet>')
 
 
@@ -1583,6 +1586,15 @@ def build_export(days, t):
                       for k, x in v["pv"].items() if x > 0})
     pvh = [t("export_pv", n=k) for k in strings]
 
+    ratio = len(strings) >= 2                       # PV2 against PV1 (the first two strings that produced)
+    ratio_label = t("export_ratio", a=strings[0], b=strings[1]) if ratio else None
+
+    def pct(a, b, style, formula=None):
+        """b as a share of a, or an empty cell."""
+        if not ratio or a is None or b is None or a <= 0:
+            return None
+        return (round(b / a, 4), style, formula)
+
     def pv_of(d):
         split = days[d].get("pv")
         return [round(split.get(k, 0.0), 2) if isinstance(split, dict) else None for k in strings]
@@ -1604,16 +1616,18 @@ def build_export(days, t):
 
     # Days sheet
     rows = [head([t("export_date"), t("export_year"), t("export_month"), t("export_total")] + pvh
-                 + [t("export_note")])]
+                 + ([ratio_label] if ratio else []) + [t("export_note")])]
     for d in dates:
         dt = parse(d)
         split = pv_of(d)
         note = "" if all(x is not None for x in split) or not strings else t("export_no_split")
+        r = len(rows) + 1
         rows.append([dt, (dt.year, S_INT), t(f"month_{dt.month}"), round(days[d]["total"], 2)] + split
+                    + ([pct(split[0], split[1], S_PCT, f"{xlsx_col(5)}{r}/{xlsx_col(4)}{r}")] if ratio else [])
                     + [(note, S_NOTE) if note else None])
     last = len(rows)
-    ncols = 4 + len(strings) + 1
-    day_sheet = xlsx_sheet(rows, [12, 7, 12, 14] + [12] * len(strings) + [34], freeze=1,
+    ncols = 4 + len(strings) + (1 if ratio else 0) + 1
+    day_sheet = xlsx_sheet(rows, [12, 7, 12, 14] + [12] * len(strings) + ([14] if ratio else []) + [34], freeze=1,
                            autofilter=f"A1:{xlsx_col(ncols - 1)}{last}")
 
     def split_note(ds):
@@ -1626,10 +1640,13 @@ def build_export(days, t):
 
     def table(groups, first_labels, first_cells, widths):
         n = len(first_labels)
-        rows = [head(first_labels + [t("export_col_days"), t("export_total")] + pvh
+        rc = 1 if ratio else 0
+        rows = [head(first_labels + [t("export_col_days"), t("export_total")] + pvh + ([ratio_label] if ratio else [])
                      + [t("export_avg"), t("export_best_kwh")] + ([t("export_note")] if strings else []))]
         for key, ds, tot, pvs in groups:
             rows.append(first_cells(key) + [(len(ds), S_INT), round(tot, 2)] + [None if p is None else round(p, 2) for p in pvs]
+                        + ([pct(pvs[0], pvs[1], S_PCT, f"{xlsx_col(n + 3)}{len(rows) + 1}/{xlsx_col(n + 2)}{len(rows) + 1}")]
+                           if ratio else [])
                         + [round(tot / len(ds), 2), round(max(days[d]["total"] for d in ds), 2)]
                         + ([split_note(ds)] if strings else []))
         r1, r2 = 2, len(rows)
@@ -1641,17 +1658,21 @@ def build_export(days, t):
                 sum(g[2] for g in groups) if c == n + 1 else sum(g[3][c - n - 2] or 0 for g in groups))
             tot_row.append((value if c == n else round(value, 2), S_TOTAL_INT if c == n else S_TOTAL,
                             f"SUM({letter}{r1}:{letter}{r2})"))
+        if ratio:
+            sums = [sum(g[3][i] or 0 for g in groups) for i in (0, 1)]
+            tot_row.append(pct(sums[0], sums[1], S_TOTAL_PCT, f"{xlsx_col(n + 3)}{r2 + 1}/{xlsx_col(n + 2)}{r2 + 1}")
+                           or ("", S_TOTAL_TEXT))
         every = sum(len(g[1]) for g in groups)
         tot_row += [(round(sum(g[2] for g in groups) / every, 2), S_TOTAL, f"{xlsx_col(n + 1)}{r2 + 1}/{xlsx_col(n)}{r2 + 1}"),
                     (round(max(days[d]["total"] for g in groups for d in g[1]), 2), S_TOTAL,
-                     f"MAX({xlsx_col(n + 2 + len(strings) + 1)}{r1}:{xlsx_col(n + 2 + len(strings) + 1)}{r2})")]
+                     f"MAX({xlsx_col(n + 3 + len(strings) + rc)}{r1}:{xlsx_col(n + 3 + len(strings) + rc)}{r2})")]
         rows.append(tot_row)
         rows.append([])
         if strings:
             rows.append([(t("export_pv_note"), S_NOTE)])
         return xlsx_sheet(rows, widths, freeze=1)
 
-    widths_tail = [9, 14] + [12] * len(strings) + [16, 14] + ([46] if strings else [])
+    widths_tail = [9, 14] + [12] * len(strings) + ([14] if ratio else []) + [16, 14] + ([46] if strings else [])
     year_sheet = table(agg(lambda d: d[:4]), [t("export_year")], lambda k: [(int(k), S_INT)], [8] + widths_tail)
     month_sheet = table(agg(lambda d: d[:7]), [t("export_year"), t("export_month")],
                         lambda k: [(int(k[:4]), S_INT), t(f"month_{int(k[5:])}")], [8, 14] + widths_tail)
@@ -1673,6 +1694,10 @@ def build_export(days, t):
         base = sum(days[d]["total"] for d in with_split)
         rows.append([(pvh[i], S_TOTAL_TEXT), (round(part, 2), S_TOTAL),
                      (f"{part / base:.0%}" if base else "", S_NOTE)])
+    if ratio:
+        a = sum(days[d]["pv"].get(strings[0], 0.0) for d in with_split)
+        b = sum(days[d]["pv"].get(strings[1], 0.0) for d in with_split)
+        rows.append([(ratio_label, S_TOTAL_TEXT), pct(a, b, S_TOTAL_PCT)])
     if strings:
         rows += [[], [(t("export_pv_note"), S_NOTE)]]
     summary = xlsx_sheet(rows, [30, 14, 14])
