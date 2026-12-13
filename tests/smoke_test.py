@@ -383,12 +383,17 @@ def main():
            f"\n----{today_s[8:]}.{today_s[5:7]}: 3.3kWh (Today) | " in out
            and f"\n--{names[_dt.date.today().month - 1]} {today_s[:4]}: " in out)
     expect("today is not stored (it would freeze at a partial value)", today_s not in store["days"])
-    expect("export item in the submenu", "\n--Export to Excel… | bash=" in out and "param1=--export-excel" in out)
+    expect("export item in the submenu", "\n--Export to Excel… | " in out and "param1=--export-excel param2=ro " in out
+           and "param1=--export-excel param2=en " in out)
     import zipfile as _zf
     export_dir = cfg_dir / "export"
     (cfg_dir / "config.json").write_text(json.dumps(dict(cfg, dailyHistory=True, exportDir=str(export_dir),
                                                          exportReveal=False)))
-    code, out_path, _ = run("--export-excel")
+    code, out_path, _ = run("--export-excel", "ro")
+    expect("export language picks the file and the headers", out_path.strip().endswith("-ro.xlsx")
+           and "Sumar" in _zf.ZipFile(out_path.strip()).read("xl/workbook.xml").decode()
+           and run("--export-excel", "xx")[0] == 1)
+    code, out_path, _ = run("--export-excel", "en")
     xlsx = _zf.ZipFile(out_path.strip())
     sheets = {n: xlsx.read(n).decode() for n in xlsx.namelist() if n.startswith("xl/worksheets/")}
     wb = xlsx.read("xl/workbook.xml").decode()

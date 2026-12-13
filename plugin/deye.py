@@ -40,7 +40,7 @@ import urllib.request
 import zipfile
 from xml.sax.saxutils import escape
 
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 CFG_DIR = os.path.expanduser("~/.config/deye")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 TOKEN_FILE = os.path.join(CFG_DIR, "token.json")
@@ -858,7 +858,9 @@ def submenu_history(pt, cfg, t):
     if missing:
         print(f"--{clean(t('history_no_split'))} | size=10 color={NOTE_COLOR}")
     print("-----")
-    print(f'--{clean(t("export_menu"))} | bash="{SELF}" param1=--export-excel terminal=false refresh=false')
+    print(f"--{clean(t('export_menu'))} | {NOOP}")
+    for code, name in available_languages():
+        print(f'----{clean(name)} | bash="{SELF}" param1=--export-excel param2={code} terminal=false refresh=false')
 
 
 def details_pv(pt, t, cfg):
@@ -1678,18 +1680,22 @@ def build_export(days, t):
             (t("export_sheet_months"), month_sheet), (t("export_sheet_days"), day_sheet)]
 
 
-def export_excel():
+def export_excel(lang=None):
     """Menu: Production by day > Export to Excel. Writes an .xlsx to ~/Downloads (config
     "exportDir") and shows it in Finder."""
     try:
         cfg = load_config()
-        t = I18n(resolve_language(cfg))
+        codes = {c for c, _ in available_languages()}
+        if lang is not None and lang not in codes:
+            raise RuntimeError(f"unknown language '{lang}' (available: {', '.join(sorted(codes))})")
+        t = I18n(lang or resolve_language(cfg))
         days = export_days()
         if not days:
             raise RuntimeError("no daily data yet")
         folder = os.path.expanduser(str(cfg.get("exportDir") or "~/Downloads"))
         os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, f"deye-production-{datetime.date.today().isoformat()}.xlsx")
+        path = os.path.join(folder, f"deye-production-{datetime.date.today().isoformat()}"
+                            + (f"-{lang}" if lang else "") + ".xlsx")
         write_xlsx(path, build_export(days, t))
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -1844,7 +1850,7 @@ def main():
     if args[:1] == ["--set-schedule"] and len(args) > 2:
         return set_schedule(args[1], args[2].lower())
     if args[:1] == ["--export-excel"]:
-        return export_excel()
+        return export_excel(args[1].lower() if len(args) > 1 else None)
     if args[:1] == ["--refresh-now"]:
         return refresh_now()
     if args[:1] == ["--dump-device"]:
